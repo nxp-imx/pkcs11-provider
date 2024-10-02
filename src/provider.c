@@ -58,6 +58,7 @@ struct p11prov_ctx {
     OSSL_ALGORITHM *op_decoder;
     OSSL_ALGORITHM *op_keymgmt;
     OSSL_ALGORITHM *op_store;
+    OSSL_ALGORITHM *op_cipher;
 
     pthread_rwlock_t quirk_lock;
     struct quirk *quirks;
@@ -813,6 +814,10 @@ static CK_RV alg_set_op(OSSL_ALGORITHM **op, int idx, OSSL_ALGORITHM *alg)
     ADD_ALGO_EXT(NAME, operation, prop, \
                  p11prov_##name##_##operation##_functions)
 
+#define ADD_CIPHER_ALGO(NAME, name, operation) \
+    ADD_ALGO_EXT(NAME, operation, P11PROV_DEFAULT_PROPERTIES, \
+                 p11prov_##name##_functions)
+
 #define TERM_ALGO(operation) \
     if (operation##_idx > 0) { \
         CK_RV alg_ret; \
@@ -848,6 +853,9 @@ static CK_RV alg_set_op(OSSL_ALGORITHM **op, int idx, OSSL_ALGORITHM *alg)
     CKM_ECDSA, CKM_ECDSA_SHA1, CKM_ECDSA_SHA224, CKM_ECDSA_SHA256, \
         CKM_ECDSA_SHA384, CKM_ECDSA_SHA512, CKM_ECDSA_SHA3_224, \
         CKM_ECDSA_SHA3_256, CKM_ECDSA_SHA3_384, CKM_ECDSA_SHA3_512
+
+#define CIPHER_MECHS \
+    CKM_AES_GCM
 
 static void alg_rm_mechs(CK_ULONG *checklist, CK_ULONG *rmlist, int *clsize,
                          int rmsize)
@@ -900,7 +908,9 @@ static CK_RV operations_init(P11PROV_CTX *ctx)
                              CKM_ECDH1_COFACTOR_DERIVE,
                              CKM_HKDF_DERIVE,
                              DIGEST_MECHS,
-                             CKM_EDDSA };
+                             CKM_EDDSA,
+                             CIPHER_MECHS };
+
     bool add_rsasig = false;
     bool add_rsaenc = false;
     int cl_size = sizeof(checklist) / sizeof(CK_ULONG);
@@ -910,6 +920,7 @@ static CK_RV operations_init(P11PROV_CTX *ctx)
     int exchange_idx = 0;
     int signature_idx = 0;
     int asym_cipher_idx = 0;
+    int cipher_idx = 0;
     int slot_idx = 0;
     const char *prop = get_default_properties(ctx);
     CK_RV ret;
@@ -1060,6 +1071,11 @@ static CK_RV operations_init(P11PROV_CTX *ctx)
                              p11prov_eddsa_signature_functions);
                 UNCHECK_MECHS(CKM_EC_EDWARDS_KEY_PAIR_GEN, CKM_EDDSA);
                 break;
+	        case CKM_AES_GCM:
+                ADD_CIPHER_ALGO(AES_256_GCM, aes256gcm, cipher);
+                ADD_CIPHER_ALGO(AES_128_GCM, aes128gcm, cipher);
+                UNCHECK_MECHS(CKM_AES_GCM);
+                break;
             default:
                 P11PROV_raise(ctx, CKR_GENERAL_ERROR,
                               "Unhandled mechianism %lu", mech);
@@ -1082,6 +1098,7 @@ static CK_RV operations_init(P11PROV_CTX *ctx)
     TERM_ALGO(exchange);
     TERM_ALGO(signature);
     TERM_ALGO(asym_cipher);
+    TERM_ALGO(cipher);
 
     /* handle random */
     ret = p11prov_check_random(ctx);
@@ -1198,6 +1215,14 @@ static CK_RV static_operations_init(P11PROV_CTX *ctx)
     return CKR_OK;
 }
 
+static const OSSL_ALGORITHM p11prov_sym_cipher[] = {
+    { P11PROV_NAMES_AES_256_GCM, P11PROV_DEFAULT_PROPERTIES,
+      p11prov_aes256gcm_functions, P11PROV_DESCS_AES_256_GCM },
+    { P11PROV_NAMES_AES_128_GCM, P11PROV_DEFAULT_PROPERTIES,
+      p11prov_aes128gcm_functions, P11PROV_DESCS_AES_128_GCM },
+    { NULL, NULL, NULL, NULL },
+};
+
 static const char *p11prov_block_ops_names[OSSL_OP__HIGHEST + 1] = {
     [OSSL_OP_DIGEST] = "digest",
     [OSSL_OP_CIPHER] = "cipher",
@@ -1253,6 +1278,9 @@ p11prov_query_operation(void *provctx, int operation_id, int *no_cache)
     case OSSL_OP_ASYM_CIPHER:
         *no_cache = ctx->status == P11PROV_UNINITIALIZED ? 1 : 0;
         return ctx->op_asym_cipher;
+    case OSSL_OP_CIPHER:
+        *no_cache = 0;
+        return p11prov_sym_cipher;
     case OSSL_OP_ENCODER:
         *no_cache = 0;
         return ctx->op_encoder;

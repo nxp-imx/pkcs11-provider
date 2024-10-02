@@ -42,10 +42,22 @@ CK_RV p11prov_obj_from_handle(P11PROV_CTX *ctx, P11PROV_SESSION *session,
 CK_RV p11prov_obj_find(P11PROV_CTX *provctx, P11PROV_SESSION *session,
                        CK_SLOT_ID slotid, P11PROV_URI *uri,
                        store_obj_callback cb, void *cb_ctx);
+P11PROV_OBJ *p11prov_CreateKeyObject(P11PROV_CTX *provctx, P11PROV_SESSION *session,
+                                     size_t secretlen, CK_ATTRIBUTE_PTR key_template,
+                                     CK_ULONG key_template_size, CK_KEY_TYPE key_type,
+                                     CK_OBJECT_CLASS key_class, CK_BBOOL val_token);
 P11PROV_OBJ *p11prov_create_secret_key(P11PROV_CTX *provctx,
                                        P11PROV_SESSION *session,
                                        bool session_key, unsigned char *secret,
                                        size_t secretlen);
+P11PROV_OBJ *p11prov_create_hkdf_secret_key(P11PROV_CTX *provctx,
+                                            P11PROV_SESSION *session,
+                                            bool session_key, unsigned char *secret,
+                                            size_t secretlen);
+P11PROV_OBJ *p11prov_create_cipher_secret_key(P11PROV_CTX *provctx,
+                                              P11PROV_SESSION *session,
+                                              bool session_key, unsigned char *secret,
+                                              size_t secretlen);
 CK_RV p11prov_derive_key(P11PROV_CTX *ctx, CK_SLOT_ID slotid,
                          CK_MECHANISM *mechanism, CK_OBJECT_HANDLE handle,
                          CK_ATTRIBUTE *template, CK_ULONG nattrs,
