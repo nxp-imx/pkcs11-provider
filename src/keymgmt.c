@@ -3,6 +3,7 @@
 
 #include "provider.h"
 #include "platform/endian.h"
+#include "openssl/prov_ssl.h"
 #include "openssl/rand.h"
 #include <string.h>
 
@@ -32,6 +33,9 @@ DISPATCH_KEYMGMT_FN(rsa, gettable_params);
 #define SECG_OID 0x2B, 0x81, 0x04, 0x00
 #define SECG_OID_LEN 4
 #define OID_ID 0x06
+
+#define TLS12_ALG_ID "tls1.2"
+#define TLS13_ALG_ID "tls1.3"
 
 #define DEF_EC_PARAM(cname, base, num) \
     const CK_BYTE cname##_param[] = { OID_ID, base##_LEN + 1, base, num }
@@ -110,6 +114,7 @@ struct key_generator {
 
     P11PROV_URI *uri;
     char *key_usage;
+    CK_ULONG tls_version;
 
     CK_MECHANISM mechanism;
 
@@ -144,6 +149,7 @@ static int p11prov_common_gen_set_params(void *genctx,
 {
     struct key_generator *ctx = (struct key_generator *)genctx;
     const OSSL_PARAM *p;
+    char *algorithm_id = NULL;
     int ret;
 
     if (!ctx) {
@@ -180,6 +186,25 @@ static int p11prov_common_gen_set_params(void *genctx,
         if (ret != RET_OSSL_OK) {
             return ret;
         }
+    }
+
+    p = OSSL_PARAM_locate_const(params, OSSL_PKEY_PARAM_ALGORITHM_ID);
+    if (p) {
+        if (p->data_type != OSSL_PARAM_UTF8_STRING) {
+            return RET_OSSL_ERR;
+        }
+
+        ret = OSSL_PARAM_get_utf8_string(p, &algorithm_id, 0);
+        if (ret != RET_OSSL_OK) {
+            return ret;
+        }
+        P11PROV_debug("algorithm_id = %s", algorithm_id);
+        if (strncmp(algorithm_id, TLS13_ALG_ID, sizeof(TLS13_ALG_ID)) == 0)
+            ctx->tls_version = TLS1_3_VERSION;
+        else if (strncmp(algorithm_id, TLS12_ALG_ID, sizeof(TLS12_ALG_ID)) == 0)
+            ctx->tls_version = TLS1_2_VERSION;
+        else
+            P11PROV_debug("Not a TLS key");
     }
 
     switch (ctx->type) {
@@ -1299,6 +1324,11 @@ static void *p11prov_ec_gen(void *genctx, OSSL_CALLBACK *cb_fn, void *cb_arg)
     struct key_generator *ctx = (struct key_generator *)genctx;
     void *key;
     CK_RV ret;
+    CK_INFO info = { };
+    CK_ATTRIBUTE allowed_mech_attr = { };
+    CK_MECHANISM_TYPE allowed_mech[1] = { };
+
+    info = p11prov_ctx_get_ck_info(ctx->provctx);
 
     if (ctx->mechanism.mechanism == CK_UNAVAILABLE_INFORMATION) {
         /* OpenSSL asked for a paramgen, basically it wants an
@@ -1323,7 +1353,7 @@ static void *p11prov_ec_gen(void *genctx, OSSL_CALLBACK *cb_fn, void *cb_arg)
         { CKA_EC_PARAMS, (CK_BYTE *)ctx->data.ec.ec_params,
           ctx->data.ec.ec_params_size },
     };
-#define EC_PRIVKEY_TMPL_SIZE 6
+#define EC_PRIVKEY_TMPL_SIZE 7
     CK_ATTRIBUTE privkey_template[EC_PRIVKEY_TMPL_SIZE + COMMON_TMPL_SIZE] = {
         { CKA_TOKEN, DISCARD_CONST(&val_true), sizeof(CK_BBOOL) },
         { CKA_DERIVE, DISCARD_CONST(&val_true), sizeof(CK_BBOOL) },
@@ -1336,8 +1366,28 @@ static void *p11prov_ec_gen(void *genctx, OSSL_CALLBACK *cb_fn, void *cb_arg)
          * CKA_COPYABLE = true ?
          */
     };
+
     int pubtsize = EC_PUBKEY_TMPL_SIZE;
     int privtsize = EC_PRIVKEY_TMPL_SIZE;
+
+    if ((strstr((const char *)info.libraryDescription, "SMW") != NULL) &&
+        ctx->tls_version) {
+        P11PROV_debug("Adding allowed mechanism for SMW PKCS#11");
+        if (ctx->tls_version == TLS1_3_VERSION) {
+            allowed_mech[0] = CKM_HKDF_DERIVE;
+        } else if (ctx->tls_version == TLS1_2_VERSION) {
+            allowed_mech[0] = CKM_TLS12_MASTER_KEY_DERIVE;
+        }
+
+        allowed_mech_attr.type = CKA_ALLOWED_MECHANISMS;
+        allowed_mech_attr.pValue = allowed_mech;
+        allowed_mech_attr.ulValueLen = sizeof(allowed_mech)/
+                                       sizeof(CK_MECHANISM_TYPE);
+
+        privkey_template[EC_PRIVKEY_TMPL_SIZE - 1] = allowed_mech_attr;
+    } else {
+        privtsize = privtsize - 1;
+    }
 
     P11PROV_debug("ec gen %p %p %p", ctx, cb_fn, cb_arg);
 
