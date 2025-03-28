@@ -141,6 +141,7 @@ tests = {
   'oaepsha2': {'suites': ['softokn', 'kryoptic', 'kryoptic.nss']},
   'hkdf': {'suites': ['softokn', 'kryoptic', 'kryoptic.nss']},
   'hmac': {'suites': ['softokn', 'kryoptic']},
+  'tls12': {'suites': ['softokn']},
   'imported' : {'suites': ['softokn', 'kryoptic', 'kryoptic.nss']},
   'rsapss': {'suites': ['softokn', 'softhsm', 'kryoptic', 'kryoptic.nss']},
   'rsapssam': {'suites': ['softhsm', 'kryoptic']},

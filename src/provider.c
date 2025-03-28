@@ -865,6 +865,10 @@ static CK_RV alg_set_op(OSSL_ALGORITHM **op, int idx, OSSL_ALGORITHM *alg)
     HMAC(SHA_1), HMAC(SHA224), HMAC(SHA256), HMAC(SHA384), HMAC(SHA512), \
         HMAC(SHA3_224), HMAC(SHA3_256), HMAC(SHA3_384), HMAC(SHA3_512)
 
+#define TLS12_MECHS \
+    CKM_TLS12_MASTER_KEY_DERIVE, CKM_TLS12_MASTER_KEY_DERIVE_DH, \
+        CKM_TLS12_KEY_AND_MAC_DERIVE, CKM_TLS12_MAC, CKM_TLS12_KDF
+
 static void alg_rm_mechs(CK_ULONG *checklist, CK_ULONG *rmlist, int *clsize,
                          int rmsize)
 {
@@ -918,7 +922,8 @@ static CK_RV operations_init(P11PROV_CTX *ctx)
                              DIGEST_MECHS,
                              CKM_EDDSA,
                              CIPHER_MECHS,
-                             HMAC_MECHS };
+                             HMAC_MECHS,
+                             TLS12_MECHS };
     bool add_rsasig = false;
     bool add_rsaenc = false;
     int cl_size = sizeof(checklist) / sizeof(CK_ULONG);
@@ -1022,6 +1027,16 @@ static CK_RV operations_init(P11PROV_CTX *ctx)
                 ADD_ALGO(ECDH, ecdh, exchange, prop);
                 UNCHECK_MECHS(CKM_EC_KEY_PAIR_GEN, CKM_ECDH1_DERIVE,
                               CKM_ECDH1_COFACTOR_DERIVE);
+                break;
+            case CKM_TLS12_MASTER_KEY_DERIVE_DH:
+            case CKM_TLS12_KEY_AND_MAC_DERIVE:
+            case CKM_TLS12_MAC:
+            case CKM_TLS12_KDF:
+                ADD_ALGO(TLS1_PRF, tls1_prf, kdf, prop);
+                ADD_ALGO(TLS1_PRF, tls1_prf, exchange, prop);
+                UNCHECK_MECHS(CKM_TLS12_MASTER_KEY_DERIVE_DH,
+                              CKM_TLS12_KEY_AND_MAC_DERIVE, CKM_TLS12_MAC,
+                              CKM_TLS12_KDF);
                 break;
             case CKM_HKDF_DERIVE:
                 ADD_ALGO(HKDF, hkdf, kdf, prop);
@@ -1239,6 +1254,7 @@ static CK_RV static_operations_init(P11PROV_CTX *ctx)
     ADD_ALGO(RSAPSS, rsapss, keymgmt, prop);
     ADD_ALGO(EC, ec, keymgmt, prop);
     ADD_ALGO(HKDF, hkdf, keymgmt, prop);
+    ADD_ALGO(TLS1_PRF, tls1_prf, keymgmt, prop);
     ADD_ALGO_EXT(ED25519, keymgmt, prop, p11prov_ed25519_keymgmt_functions);
     ADD_ALGO_EXT(ED448, keymgmt, prop, p11prov_ed448_keymgmt_functions);
     TERM_ALGO(keymgmt);

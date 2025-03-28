@@ -11,7 +11,11 @@
         OSSL_FUNC_KDF_##NAME, (void (*)(void))p11prov_##prefix##_##name \
     }
 extern const void *p11prov_hkdf_static_ctx;
+extern const void *p11prov_tls1_prf_static_ctx;
 extern const OSSL_DISPATCH p11prov_hkdf_kdf_functions[];
+extern const OSSL_DISPATCH p11prov_tls1_prf_kdf_functions[];
 extern const OSSL_DISPATCH p11prov_tls13_kdf_functions[];
+extern const void *p11prov_tls1_prf_static_ctx;
+extern const OSSL_DISPATCH p11prov_tls1_prf_kdf_functions[];
 
 #endif /* _KDF_H */

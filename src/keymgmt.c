@@ -2221,6 +2221,7 @@ DISPATCH_KEYMGMT_FN(hkdf, query_operation_name);
 DISPATCH_KEYMGMT_FN(hkdf, has);
 
 const void *p11prov_hkdf_static_ctx = NULL;
+const void *p11prov_tls1_prf_static_ctx = NULL;
 
 static void *p11prov_hkdf_new(void *provctx)
 {
@@ -2270,5 +2271,48 @@ const OSSL_DISPATCH p11prov_hkdf_keymgmt_functions[] = {
     DISPATCH_KEYMGMT_ELEM(hkdf, FREE, free),
     DISPATCH_KEYMGMT_ELEM(hkdf, QUERY_OPERATION_NAME, query_operation_name),
     DISPATCH_KEYMGMT_ELEM(hkdf, HAS, has),
+    { 0, NULL },
+};
+
+static void *p11prov_tls1_prf_new(void *provctx)
+{
+    P11PROV_CTX *ctx = (P11PROV_CTX *)provctx;
+    CK_RV ret;
+
+    P11PROV_debug("tls1-prf keymgmt new");
+
+    ret = p11prov_ctx_status(ctx);
+    if (ret != CKR_OK) {
+        return NULL;
+    }
+
+    return (void *)&p11prov_tls1_prf_static_ctx;
+}
+
+static void p11prov_tls1_prf_free(void *kdfdata)
+{
+    P11PROV_debug("tls1-prf keymgmt free %p", kdfdata);
+
+    if (kdfdata != &p11prov_tls1_prf_static_ctx) {
+        P11PROV_debug("Invalid tls1-prf keymgmt context: %p != %p", kdfdata,
+                      &p11prov_tls1_prf_static_ctx);
+    }
+}
+
+static int p11prov_tls1_prf_has(const void *kdfdata, int selection)
+{
+    P11PROV_debug("tls1-prf keymgmt has");
+    if (kdfdata != &p11prov_tls1_prf_static_ctx) {
+        P11PROV_debug("Invalid tls1-prf keymgmt context: %p != %p", kdfdata,
+                      &p11prov_tls1_prf_static_ctx);
+        return RET_OSSL_ERR;
+    }
+    return RET_OSSL_OK;
+}
+
+const OSSL_DISPATCH p11prov_tls1_prf_keymgmt_functions[] = {
+    DISPATCH_KEYMGMT_ELEM(tls1_prf, NEW, new),
+    DISPATCH_KEYMGMT_ELEM(tls1_prf, FREE, free),
+    DISPATCH_KEYMGMT_ELEM(tls1_prf, HAS, has),
     { 0, NULL },
 };
