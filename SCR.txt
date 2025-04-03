@@ -1,0 +1,11 @@
+--------------------------------------------
+NXP Software Content Register
+
+Package:                  pkcs11-provider
+Version:                  1.0.0
+Outgoing License:         Apache-2.0
+License File:             LICENSES/Apache-2.0.txt
+Type of Content:          source code
+Description and comments: OpenSSL 3.x provider to access Hardware and Software Tokens using the PKCS#11 Cryptographic Token Interface.
+Release Location:         https://github.com/nxp-imx/pkcs11-provider
+Origin:                   Latchset (Apache-2.0) - https://github.com/latchset/pkcs11-provider
