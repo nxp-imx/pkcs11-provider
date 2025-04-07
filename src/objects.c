@@ -1450,8 +1450,6 @@ P11PROV_OBJ *p11prov_CreateKeyObject(P11PROV_CTX *provctx, P11PROV_SESSION *sess
     } else {
         P11PROV_debug("Failed to query object attributes (%lu)", ret);
         p11prov_fetch_attrs_free(attrs, num);
-        p11prov_obj_free(obj);
-        obj = NULL;
     }
     return obj;
 }
@@ -1508,6 +1506,35 @@ P11PROV_OBJ *p11prov_create_hkdf_secret_key(P11PROV_CTX *provctx,
 
     return p11prov_CreateKeyObject(provctx, session, secretlen, key_template,
                                    HKDF_TMPL_SIZE, key_type, key_class, val_token);
+}
+
+P11PROV_OBJ *p11prov_create_hmac_secret_key(P11PROV_CTX *provctx,
+                                            P11PROV_SESSION *session,
+                                            bool session_key,
+                                            unsigned char *secret,
+                                            size_t secretlen)
+{
+    CK_OBJECT_CLASS key_class = CKO_SECRET_KEY;
+    CK_KEY_TYPE key_type = CKK_GENERIC_SECRET;
+    CK_BBOOL val_true = CK_TRUE;
+    CK_BBOOL val_token = session_key ? CK_FALSE : CK_TRUE;
+
+#define GENERIC_SECRET_TMPL_SIZE 5
+    CK_ATTRIBUTE key_template[GENERIC_SECRET_TMPL_SIZE] = {
+        { CKA_CLASS, &key_class, sizeof(key_class) },
+        { CKA_KEY_TYPE, &key_type, sizeof(key_type) },
+        { CKA_TOKEN, &val_token, sizeof(val_token) },
+        { CKA_SIGN, &val_true, sizeof(val_true) },
+        { CKA_VALUE, (void *)secret, secretlen },
+    };
+
+    P11PROV_debug(
+        "keys: create hmac secret key (key_type:%lx key_class:%lx secret:%p)",
+        key_type, key_class, secret);
+
+    return p11prov_CreateKeyObject(provctx, session, secretlen, key_template,
+                                   GENERIC_SECRET_TMPL_SIZE, key_type,
+                                   key_class, val_token);
 }
 
 CK_RV p11prov_derive_key(P11PROV_CTX *ctx, CK_SLOT_ID slotid,

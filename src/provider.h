@@ -74,6 +74,9 @@
 #define P11PROV_NAMES_AES_128_GCM "AES-128-GCM:id-aes128-GCM:2.16.840.1.101.3.4.1.6"
 #define P11PROV_DESCS_AES_128_GCM "PKCS11 AES-128-GCM Implementation"
 
+/* HMAC */
+#define P11PROV_NAMES_HMAC "HMAC"
+#define P11PROV_DESCS_HMAC "PKCS11 HMAC Implementation"
 
 #define P11PROV_PARAM_URI "pkcs11_uri"
 #define P11PROV_PARAM_KEY_USAGE "pkcs11_key_usage"
@@ -175,6 +178,7 @@ int p11prov_pop_error_to_mark(P11PROV_CTX *ctx);
 #include "random.h"
 #include "cipher.h"
 #include "pk11_uri.h"
+#include "mac.h"
 
 /* TLS */
 int tls_group_capabilities(OSSL_CALLBACK *cb, void *arg);

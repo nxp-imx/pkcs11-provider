@@ -140,6 +140,7 @@ tests = {
   'fork': {'suites': ['softokn', 'softhsm', 'kryoptic', 'kryoptic.nss']},
   'oaepsha2': {'suites': ['softokn', 'kryoptic', 'kryoptic.nss']},
   'hkdf': {'suites': ['softokn', 'kryoptic', 'kryoptic.nss']},
+  'hmac': {'suites': ['softokn', 'kryoptic']},
   'imported' : {'suites': ['softokn', 'kryoptic', 'kryoptic.nss']},
   'rsapss': {'suites': ['softokn', 'softhsm', 'kryoptic', 'kryoptic.nss']},
   'rsapssam': {'suites': ['softhsm', 'kryoptic']},
