@@ -642,6 +642,58 @@ CK_RV p11prov_Encrypt(P11PROV_CTX *ctx, CK_SESSION_HANDLE hSession,
     return ret;
 }
 
+CK_RV p11prov_EncryptUpdate(P11PROV_CTX *ctx, CK_SESSION_HANDLE hSession,
+                            CK_BYTE_PTR pPart, CK_ULONG ulPartLen,
+                            CK_BYTE_PTR pEncryptedData,
+                            CK_ULONG_PTR pulEncryptedDataLen)
+{
+    P11PROV_INTERFACE *intf = p11prov_ctx_get_interface(ctx);
+    CK_RV ret = CKR_GENERAL_ERROR;
+    if (!intf) {
+        P11PROV_raise(ctx, ret, "Can't get module interfaces");
+        return ret;
+    }
+    if (p11prov_ctx_is_call_blocked(ctx, P11PROV_BLOCK_EncryptUpdate)) {
+        P11PROV_debug("C_%s is blocked", "EncryptUpdate");
+        return CKR_FUNCTION_NOT_SUPPORTED;
+    }
+    P11PROV_debug("Calling C_"
+                  "EncryptUpdate");
+    ret = intf->EncryptUpdate(hSession, pPart, ulPartLen, pEncryptedData,
+                        pulEncryptedDataLen);
+    if (ret != CKR_OK) {
+        P11PROV_raise(ctx, ret,
+                      "Error returned by C_"
+                      "EncryptUpdate");
+    }
+    return ret;
+}
+
+CK_RV p11prov_EncryptFinal(P11PROV_CTX *ctx, CK_SESSION_HANDLE hSession,
+                           CK_BYTE_PTR pLastEncryptedPart,
+                           CK_ULONG_PTR pulLastEncryptedPartLen)
+{
+    P11PROV_INTERFACE *intf = p11prov_ctx_get_interface(ctx);
+    CK_RV ret = CKR_GENERAL_ERROR;
+    if (!intf) {
+        P11PROV_raise(ctx, ret, "Can't get module interfaces");
+        return ret;
+    }
+    if (p11prov_ctx_is_call_blocked(ctx, P11PROV_BLOCK_EncryptFinal)) {
+        P11PROV_debug("C_%s is blocked", "EncryptFinal");
+        return CKR_FUNCTION_NOT_SUPPORTED;
+    }
+    P11PROV_debug("Calling C_"
+                  "EncryptFinal");
+    ret = intf->EncryptFinal(hSession, pLastEncryptedPart, pulLastEncryptedPartLen);
+    if (ret != CKR_OK) {
+        P11PROV_raise(ctx, ret,
+                      "Error returned by C_"
+                      "EncryptFinal");
+    }
+    return ret;
+}
+
 CK_RV p11prov_DecryptInit(P11PROV_CTX *ctx, CK_SESSION_HANDLE hSession,
                           CK_MECHANISM_PTR pMechanism, CK_OBJECT_HANDLE hKey)
 {
@@ -688,6 +740,56 @@ CK_RV p11prov_Decrypt(P11PROV_CTX *ctx, CK_SESSION_HANDLE hSession,
         P11PROV_debug("Error %ld returned by C_"
                       "Decrypt",
                       ret);
+    }
+    return ret;
+}
+
+CK_RV p11prov_DecryptUpdate(P11PROV_CTX *ctx, CK_SESSION_HANDLE hSession,
+                            CK_BYTE_PTR  pEncryptedPart, CK_ULONG ulEncryptedPartLen,
+                            CK_BYTE_PTR pPart, CK_ULONG_PTR pulPartLen)
+{
+    P11PROV_INTERFACE *intf = p11prov_ctx_get_interface(ctx);
+    CK_RV ret = CKR_GENERAL_ERROR;
+    if (!intf) {
+        P11PROV_raise(ctx, ret, "Can't get module interfaces");
+        return ret;
+    }
+    if (p11prov_ctx_is_call_blocked(ctx, P11PROV_BLOCK_DecryptUpdate)) {
+        P11PROV_debug("C_%s is blocked", "DecryptUpdate");
+        return CKR_FUNCTION_NOT_SUPPORTED;
+    }
+    P11PROV_debug("Calling C_"
+                  "DecryptUpdate");
+    ret = intf->DecryptUpdate(hSession, pEncryptedPart, ulEncryptedPartLen, pPart,
+                        pulPartLen);
+    if (ret != CKR_OK) {
+        P11PROV_raise(ctx, ret,
+                      "Error returned by C_"
+                      "DecryptUpdate");
+    }
+    return ret;
+}
+
+CK_RV p11prov_DecryptFinal(P11PROV_CTX *ctx, CK_SESSION_HANDLE hSession,
+                           CK_BYTE_PTR pLastPart, CK_ULONG_PTR pulLastPartLen)
+{
+    P11PROV_INTERFACE *intf = p11prov_ctx_get_interface(ctx);
+    CK_RV ret = CKR_GENERAL_ERROR;
+    if (!intf) {
+        P11PROV_raise(ctx, ret, "Can't get module interfaces");
+        return ret;
+    }
+    if (p11prov_ctx_is_call_blocked(ctx, P11PROV_BLOCK_DecryptFinal)) {
+        P11PROV_debug("C_%s is blocked", "DecryptFinal");
+        return CKR_FUNCTION_NOT_SUPPORTED;
+    }
+    P11PROV_debug("Calling C_"
+                  "DecryptFinal");
+    ret = intf->DecryptFinal(hSession, pLastPart, pulLastPartLen);
+    if (ret != CKR_OK) {
+        P11PROV_raise(ctx, ret,
+                      "Error returned by C_"
+                      "DecryptFinal");
     }
     return ret;
 }

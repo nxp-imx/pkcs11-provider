@@ -123,8 +123,8 @@ static CK_RV inner_pkcs11_key(P11PROV_KDF_CTX *hkdfctx, const uint8_t *key,
         return CKR_SESSION_HANDLE_INVALID;
     }
 
-    *keyobj = p11prov_create_secret_key(hkdfctx->provctx, hkdfctx->session,
-                                        true, (void *)key, keylen);
+    *keyobj = p11prov_create_hkdf_secret_key(hkdfctx->provctx, hkdfctx->session,
+                                             true, (void *)key, keylen);
     if (*keyobj == NULL) {
         return CKR_KEY_HANDLE_INVALID;
     }

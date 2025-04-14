@@ -67,6 +67,14 @@
 #define P11PROV_NAMES_URI "pkcs11"
 #define P11PROV_DESCS_URI "PKCS11 URI Store"
 
+
+/*symmetric cipher specific */
+#define P11PROV_NAMES_AES_256_GCM "AES-256-GCM:id-aes256-GCM:2.16.840.1.101.3.4.1.46"
+#define P11PROV_DESCS_AES_256_GCM "PKCS11 AES-256-GCM Implementation"
+#define P11PROV_NAMES_AES_128_GCM "AES-128-GCM:id-aes128-GCM:2.16.840.1.101.3.4.1.6"
+#define P11PROV_DESCS_AES_128_GCM "PKCS11 AES-128-GCM Implementation"
+
+
 #define P11PROV_PARAM_URI "pkcs11_uri"
 #define P11PROV_PARAM_KEY_USAGE "pkcs11_key_usage"
 #define P11PROV_PARAM_SLOT_ID "pkcs11_slot_id"
@@ -165,6 +173,7 @@ int p11prov_pop_error_to_mark(P11PROV_CTX *ctx);
 #include "session.h"
 #include "slot.h"
 #include "random.h"
+#include "cipher.h"
 #include "pk11_uri.h"
 
 /* TLS */

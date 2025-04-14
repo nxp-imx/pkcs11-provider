@@ -1394,24 +1394,13 @@ done:
 }
 
 #define SECRET_KEY_ATTRS 2
-P11PROV_OBJ *p11prov_create_secret_key(P11PROV_CTX *provctx,
-                                       P11PROV_SESSION *session,
-                                       bool session_key, unsigned char *secret,
-                                       size_t secretlen)
+P11PROV_OBJ *p11prov_CreateKeyObject(P11PROV_CTX *provctx, P11PROV_SESSION *session,
+                                     size_t secretlen, CK_ATTRIBUTE_PTR key_template,
+                                     CK_ULONG key_template_size, CK_KEY_TYPE key_type,
+                                     CK_OBJECT_CLASS key_class, CK_BBOOL val_token)
 {
     CK_SESSION_HANDLE sess = CK_INVALID_HANDLE;
     CK_SESSION_INFO session_info;
-    CK_OBJECT_CLASS key_class = CKO_SECRET_KEY;
-    CK_KEY_TYPE key_type = CKK_GENERIC_SECRET;
-    CK_BBOOL val_true = CK_TRUE;
-    CK_BBOOL val_token = session_key ? CK_FALSE : CK_TRUE;
-    CK_ATTRIBUTE key_template[5] = {
-        { CKA_CLASS, &key_class, sizeof(key_class) },
-        { CKA_KEY_TYPE, &key_type, sizeof(key_type) },
-        { CKA_TOKEN, &val_token, sizeof(val_token) },
-        { CKA_DERIVE, &val_true, sizeof(val_true) },
-        { CKA_VALUE, (void *)secret, secretlen },
-    };
     CK_OBJECT_HANDLE key_handle;
     P11PROV_OBJ *obj;
     struct fetch_attrs attrs[SECRET_KEY_ATTRS];
@@ -1420,8 +1409,8 @@ P11PROV_OBJ *p11prov_create_secret_key(P11PROV_CTX *provctx,
 
     sess = p11prov_session_handle(session);
 
-    P11PROV_debug("keys: create secret key (session:%lu secret:%p[%zu])", sess,
-                  secret, secretlen);
+    P11PROV_debug("keys: create secret key (session:%lu secretlen:[%zu])", sess,
+                   secretlen);
 
     ret = p11prov_GetSessionInfo(provctx, sess, &session_info);
     if (ret != CKR_OK) {
@@ -1432,7 +1421,7 @@ P11PROV_OBJ *p11prov_create_secret_key(P11PROV_CTX *provctx,
         return NULL;
     }
 
-    ret = p11prov_CreateObject(provctx, sess, key_template, 5, &key_handle);
+    ret = p11prov_CreateObject(provctx, sess, key_template, key_template_size, &key_handle);
     if (ret != CKR_OK) {
         return NULL;
     }
@@ -1465,6 +1454,60 @@ P11PROV_OBJ *p11prov_create_secret_key(P11PROV_CTX *provctx,
         obj = NULL;
     }
     return obj;
+}
+
+P11PROV_OBJ *p11prov_create_cipher_secret_key(P11PROV_CTX *provctx,
+                                              P11PROV_SESSION *session,
+                                              bool session_key, unsigned char *secret,
+                                              size_t secretlen)
+{
+    CK_OBJECT_CLASS key_class = CKO_SECRET_KEY;
+    CK_KEY_TYPE key_type = CKK_AES;
+    CK_BBOOL val_true = CK_TRUE;
+    CK_BBOOL val_token = session_key ? CK_FALSE : CK_TRUE;
+
+#define AES_TMPL_SIZE 7
+    CK_ATTRIBUTE key_template[AES_TMPL_SIZE] = {
+        { CKA_CLASS, &key_class, sizeof(key_class) },
+        { CKA_KEY_TYPE, &key_type, sizeof(key_type) },
+        { CKA_TOKEN, &val_token, sizeof(val_token) },
+        { CKA_DERIVE, &val_true, sizeof(val_true) },
+        { CKA_VALUE, (void *)secret, secretlen },
+        { CKA_ENCRYPT, &val_true, sizeof(val_true) },
+        { CKA_DECRYPT, &val_true, sizeof(val_true) },
+    };
+
+    P11PROV_debug("keys: create cipher secret key (key_type:%lx key_class:%lx secret:%p)",
+                   key_type, key_class, secret);
+
+    return p11prov_CreateKeyObject(provctx, session, secretlen, key_template,
+                                   AES_TMPL_SIZE, key_type, key_class, val_token);
+}
+
+P11PROV_OBJ *p11prov_create_hkdf_secret_key(P11PROV_CTX *provctx,
+                                            P11PROV_SESSION *session,
+                                            bool session_key, unsigned char *secret,
+                                            size_t secretlen)
+{
+    CK_OBJECT_CLASS key_class = CKO_SECRET_KEY;
+    CK_KEY_TYPE key_type = CKK_GENERIC_SECRET;
+    CK_BBOOL val_true = CK_TRUE;
+    CK_BBOOL val_token = session_key ? CK_FALSE : CK_TRUE;
+
+#define HKDF_TMPL_SIZE 5
+    CK_ATTRIBUTE key_template[HKDF_TMPL_SIZE] = {
+        { CKA_CLASS, &key_class, sizeof(key_class) },
+        { CKA_KEY_TYPE, &key_type, sizeof(key_type) },
+        { CKA_TOKEN, &val_token, sizeof(val_token) },
+        { CKA_DERIVE, &val_true, sizeof(val_true) },
+        { CKA_VALUE, (void *)secret, secretlen },
+    };
+
+    P11PROV_debug("keys: create hkdf secret key (key_type:%lx key_class:%lx secret:%p)",
+                   key_type, key_class, secret);
+
+    return p11prov_CreateKeyObject(provctx, session, secretlen, key_template,
+                                   HKDF_TMPL_SIZE, key_type, key_class, val_token);
 }
 
 CK_RV p11prov_derive_key(P11PROV_CTX *ctx, CK_SLOT_ID slotid,
