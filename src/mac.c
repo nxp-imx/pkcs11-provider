@@ -225,6 +225,8 @@ static int p11prov_hmac_set_ctx_params(void *ctx, const OSSL_PARAM params[])
     if (p) {
         const void *key = NULL;
         size_t key_len;
+        uint32_t *tag = NULL;
+        CK_OBJECT_HANDLE handle = 0;
 
         ret = OSSL_PARAM_get_octet_string_ptr(p, &key, &key_len);
         if (ret != RET_OSSL_OK) {
@@ -233,9 +235,25 @@ static int p11prov_hmac_set_ctx_params(void *ctx, const OSSL_PARAM params[])
 
         /* Create Session and key from key material */
         p11prov_obj_free(macctx->key);
-        ret = inner_mac_key(macctx, key, key_len, &macctx->key);
-        if (ret != CKR_OK) {
-            return RET_OSSL_ERR;
+        tag = (uint32_t *)key;
+        if (tag[0] == OBJ_HANDLE_MAGIC_NUM) {
+            handle = *(CK_OBJECT_HANDLE_PTR)(tag + 1);
+            P11PROV_debug("Object handle = %lx tag = 0x%x", handle, tag[0]);
+
+            /*
+             * Slot ID is hardcoded to 0.
+             */
+            macctx->key = p11prov_obj_new(macctx->provctx, 0, handle,
+                                          CKO_SECRET_KEY);
+            if (!macctx->key) {
+                return RET_OSSL_ERR;
+            }
+        }
+        else {
+             ret = inner_mac_key(macctx, key, key_len, &macctx->key);
+             if (ret != CKR_OK) {
+                return RET_OSSL_ERR;
+            }
         }
         P11PROV_debug("set key (len:%lu)", key_len);
     }
@@ -262,6 +280,9 @@ static int p11prov_hmac_init(void *ctx, const unsigned char *key, size_t keylen,
     CK_RV rv = CKR_OK;
     CK_OBJECT_HANDLE pkey_handle = CK_INVALID_HANDLE;
     CK_MECHANISM mech = { 0 };
+    uint32_t *tag = NULL;
+    CK_OBJECT_HANDLE handle = 0;
+    CK_SLOT_ID slotid;
 
     P11PROV_debug("hmac init (ctx:%p, key:%p[%zu], params:%p)", ctx, key,
                   keylen, params);
@@ -274,10 +295,26 @@ static int p11prov_hmac_init(void *ctx, const unsigned char *key, size_t keylen,
 
     if (key) {
         p11prov_obj_free(macctx->key);
-        rv = inner_mac_key(macctx, key, keylen, &macctx->key);
-        if (rv != CKR_OK) {
-            return RET_OSSL_ERR;
+        tag = (uint32_t *)key;
+        if (tag[0] == OBJ_HANDLE_MAGIC_NUM) {
+             handle = *(CK_OBJECT_HANDLE_PTR)(tag + 1);
+             P11PROV_debug("Object handle = %lx tag = 0x%x", handle, tag[0]);
+
+            /*
+             * Slot ID is hardcoded to 0.
+             */
+             macctx->key = p11prov_obj_new(macctx->provctx, 0, handle,
+                                           CKO_SECRET_KEY);
+             if (!macctx->key) {
+                return RET_OSSL_ERR;
+             }
+        } else {
+            rv = inner_mac_key(macctx, key, keylen, &macctx->key);
+            if (rv != CKR_OK) {
+                 return RET_OSSL_ERR;
+            }
         }
+
         P11PROV_debug("set key (len:%lu)", keylen);
     }
 
@@ -292,6 +329,25 @@ static int p11prov_hmac_init(void *ctx, const unsigned char *key, size_t keylen,
         return RET_OSSL_ERR;
     }
 
+    if (macctx->session == NULL) {
+        slotid = p11prov_obj_get_slotid(macctx->key);
+        if (slotid == CK_UNAVAILABLE_INFORMATION) {
+            P11PROV_raise(macctx->provctx, CKR_SLOT_ID_INVALID,
+                          "Provided key has invalid slot");
+            return RET_OSSL_ERR;
+        }
+        rv = p11prov_get_session(macctx->provctx, &slotid, NULL, NULL,
+                                 macctx->mech, NULL, NULL, false, false,
+                                 &macctx->session);
+        if (rv != CKR_OK) {
+            P11PROV_raise(macctx->provctx, rv,
+                          "Failed to open session on slot %lu", slotid);
+            return RET_OSSL_ERR;
+        }
+    }
+
+    P11PROV_debug("macctx Session  = %p key handle = %lu",
+                   macctx->session, pkey_handle);
     mech.mechanism = macctx->mech;
     mech.pParameter = NULL;
     mech.ulParameterLen = 0;

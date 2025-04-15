@@ -8,6 +8,14 @@
 #include <string.h>
 #include <openssl/kdf.h>
 
+#define CKATTR_TEMP_ASSIGN(x, _a, _b, _c, _d) \
+    do { \
+        x.type = (_a); \
+        x.pValue = (void *)(_b); \
+        x.ulValueLen = (_c); \
+        _d++; \
+    } while (0)
+
 struct p11prov_kdf_ctx {
     P11PROV_CTX *provctx;
 
@@ -64,8 +72,11 @@ static void *p11prov_hkdf_newctx(void *provctx)
 
     hkdfctx->provctx = ctx;
 
-    /* default mechanism */
-    hkdfctx->mechtype = CKM_HKDF_DATA;
+    /*
+     * Default mechanism is set to be CKM_HKDF_DERIVE
+     * as we want to derive actual keys from handles.
+     */
+    hkdfctx->mechtype = CKM_HKDF_DERIVE;
 
     return hkdfctx;
 }
@@ -104,7 +115,7 @@ static void p11prov_hkdf_reset(void *ctx)
 
     /* restore defaults */
     hkdfctx->provctx = provctx;
-    hkdfctx->mechtype = CKM_HKDF_DATA;
+    hkdfctx->mechtype = CKM_HKDF_DERIVE;
 }
 
 static CK_RV inner_pkcs11_key(P11PROV_KDF_CTX *hkdfctx, const uint8_t *key,
@@ -115,7 +126,7 @@ static CK_RV inner_pkcs11_key(P11PROV_KDF_CTX *hkdfctx, const uint8_t *key,
 
     if (hkdfctx->session == NULL) {
         ret = p11prov_get_session(hkdfctx->provctx, &slotid, NULL, NULL,
-                                  hkdfctx->mechtype, NULL, NULL, false, false,
+                                  hkdfctx->mechtype, NULL, NULL, false, true,
                                   &hkdfctx->session);
         if (ret != CKR_OK) {
             return ret;
@@ -160,21 +171,75 @@ static int inner_extract_key_value(P11PROV_CTX *ctx, P11PROV_SESSION *session,
     return CKR_OK;
 }
 
+static void p11prov_create_secret_key_template(CK_ATTRIBUTE *key_template, size_t *template_size,
+                                               CK_OBJECT_CLASS *class, CK_KEY_TYPE *key_type,
+                                               CK_BBOOL include_sign)
+{
+    CK_BBOOL val_true = CK_TRUE;
+    CK_BBOOL val_false = CK_FALSE;
+    size_t index = *template_size;
+
+    CKATTR_TEMP_ASSIGN(key_template[index], CKA_CLASS, class, sizeof(CK_OBJECT_CLASS), index);
+    CKATTR_TEMP_ASSIGN(key_template[index], CKA_ENCRYPT, &val_true, sizeof(val_true), index);
+    CKATTR_TEMP_ASSIGN(key_template[index], CKA_DECRYPT, &val_true, sizeof(val_true), index);
+    CKATTR_TEMP_ASSIGN(key_template[index], CKA_DERIVE, &val_true, sizeof(val_true), index);
+    CKATTR_TEMP_ASSIGN(key_template[index], CKA_KEY_TYPE, key_type, sizeof(CK_KEY_TYPE), index);
+    CKATTR_TEMP_ASSIGN(key_template[index], CKA_EXTRACTABLE, &val_false, sizeof(val_false), index);
+    CKATTR_TEMP_ASSIGN(key_template[index], CKA_SENSITIVE, &val_true, sizeof(val_true), index);
+
+    if (include_sign) {
+        CKATTR_TEMP_ASSIGN(key_template[index], CKA_SIGN, &val_true, sizeof(val_true), index);
+    }
+    *template_size = index;
+}
+
+static void p11prov_create_data_template(CK_ATTRIBUTE *key_template, size_t *template_size,
+                                         CK_OBJECT_CLASS *class)
+{
+    CK_BBOOL val_true = CK_TRUE;
+    size_t index = *template_size;
+
+    CKATTR_TEMP_ASSIGN(key_template[index], CKA_CLASS, class, sizeof(CK_OBJECT_CLASS), index);
+    CKATTR_TEMP_ASSIGN(key_template[index], CKA_MODIFIABLE, &val_true, sizeof(val_true), index);
+   *template_size = index;
+}
+
+#define TLS13_HS_KEY_LABEL "key"
+#define TLS13_HS_IV_LABEL "iv"
+#define TLS13_HS_FINISHED_LABEL "finished"
+
 static int inner_derive_key(P11PROV_CTX *ctx, P11PROV_OBJ *key,
                             P11PROV_SESSION **session, CK_MECHANISM *mechanism,
-                            size_t keylen, CK_OBJECT_HANDLE *dkey_handle)
+                            size_t keylen, CK_OBJECT_HANDLE *dkey_handle, uint8_t *label)
 {
-    CK_OBJECT_CLASS class = CKO_DATA;
+    CK_OBJECT_CLASS class;
+    CK_BBOOL val_true = CK_TRUE;
     CK_BBOOL val_false = CK_FALSE;
+    CK_BBOOL include_sign = CK_FALSE;
     CK_ULONG key_size = keylen;
-    CK_ATTRIBUTE key_template[3] = {
-        { CKA_CLASS, &class, sizeof(class) },
-        { CKA_TOKEN, &val_false, sizeof(val_false) },
-        { CKA_VALUE_LEN, &key_size, sizeof(key_size) },
-    };
+    CK_KEY_TYPE key_type;
     CK_OBJECT_HANDLE pkey_handle;
     CK_SLOT_ID slotid;
     CK_RV ret;
+
+#define MAX_KEY_TEMPLATE_SIZE 10
+    CK_ATTRIBUTE key_template[MAX_KEY_TEMPLATE_SIZE] = {0};
+    size_t key_template_size = 0;
+
+    CKATTR_TEMP_ASSIGN(key_template[0], CKA_TOKEN, &val_true, sizeof(val_true), key_template_size);
+    CKATTR_TEMP_ASSIGN(key_template[1], CKA_VALUE_LEN, &key_size, sizeof(key_size), key_template_size);
+
+    if (strncmp(label, TLS13_HS_IV_LABEL, strlen(TLS13_HS_IV_LABEL))) {
+        class = CKO_SECRET_KEY;
+        key_type = strncmp(label, TLS13_HS_KEY_LABEL, strlen(TLS13_HS_KEY_LABEL)) ? CKK_GENERIC_SECRET : CKK_AES;
+        include_sign = !strncmp(label, TLS13_HS_FINISHED_LABEL, strlen(TLS13_HS_FINISHED_LABEL));
+        p11prov_create_secret_key_template(key_template, &key_template_size,
+                                           &class, &key_type, include_sign);
+    } else {
+        class = CKO_DATA;
+        p11prov_create_data_template(key_template, &key_template_size, &class);
+        mechanism->mechanism = CKM_HKDF_DATA;
+    }
 
     pkey_handle = p11prov_obj_get_handle(key);
     if (pkey_handle == CK_INVALID_HANDLE) {
@@ -190,8 +255,12 @@ static int inner_derive_key(P11PROV_CTX *ctx, P11PROV_OBJ *key,
         return ret;
     }
 
-    return p11prov_derive_key(ctx, slotid, mechanism, pkey_handle, key_template,
-                              3, session, dkey_handle);
+    ret = p11prov_derive_key(ctx, slotid, mechanism, pkey_handle,
+                             key_template, key_template_size, session, dkey_handle);
+
+    P11PROV_debug("inner_derive_key exit with base key handle = %lx derived key handle = %lx",
+                   pkey_handle, *dkey_handle);
+    return ret;
 }
 
 static int p11prov_hkdf_derive(void *ctx, unsigned char *key, size_t keylen,
@@ -249,7 +318,7 @@ static int p11prov_hkdf_derive(void *ctx, unsigned char *key, size_t keylen,
     }
 
     ret = inner_derive_key(hkdfctx->provctx, hkdfctx->key, &hkdfctx->session,
-                           &mechanism, keylen, &dkey_handle);
+                           &mechanism, keylen, &dkey_handle, hkdfctx->label);
     if (ret != CKR_OK) {
         return RET_OSSL_ERR;
     }
@@ -313,8 +382,8 @@ static CK_RV p11prov_tls13_expand_label(P11PROV_KDF_CTX *hkdfctx,
     CK_RV ret;
 
     P11PROV_debug(
-        "tls13 expand label (prefix:%p[%zu], label:%p[%zu], data:%p[%zu])",
-        prefix, prefixlen, label, labellen, data, datalen);
+        "p11prov_tls13_expand_label entry (prefix:%p[%zu], label:%p[%zu], data:%p[%zu] keylen:%zu)",
+         prefix, prefixlen, label, labellen, data, datalen, keylen);
 
     if (prefix == NULL || prefixlen == 0 || label == NULL || labellen == 0
         || (prefixlen + labellen > TLS13_HL_LABEL_MAX_LENGTH)
@@ -351,7 +420,7 @@ static CK_RV p11prov_tls13_expand_label(P11PROV_KDF_CTX *hkdfctx,
     }
 
     ret = inner_derive_key(hkdfctx->provctx, keyobj, &hkdfctx->session,
-                           &mechanism, keylen, dkey_handle);
+                           &mechanism, keylen, dkey_handle, hkdfctx->label);
 
     OPENSSL_cleanse(params.pInfo, params.ulInfoLen);
     return ret;
@@ -372,7 +441,7 @@ static CK_RV p11prov_tls13_derive_secret(P11PROV_KDF_CTX *hkdfctx,
         .ulInfoLen = 0,
     };
     CK_MECHANISM mechanism = {
-        .mechanism = CKM_HKDF_DATA,
+        .mechanism = CKM_HKDF_DERIVE,
         .pParameter = &params,
         .ulParameterLen = sizeof(params),
     };
@@ -389,7 +458,6 @@ static CK_RV p11prov_tls13_derive_secret(P11PROV_KDF_CTX *hkdfctx,
     saltlen = hashlen;
 
     if (hkdfctx->salt) {
-        P11PROV_OBJ *ek = NULL;
         unsigned char info[hashlen];
         const char *mdname;
         data_buffer digest_data[1] = { 0 }; /* intentionally empty */
@@ -409,25 +477,15 @@ static CK_RV p11prov_tls13_derive_secret(P11PROV_KDF_CTX *hkdfctx,
             return ret;
         }
 
-        /* In OpenSSL the salt is used as the derivation key */
-        ret = inner_pkcs11_key(hkdfctx, hkdfctx->salt, hkdfctx->saltlen, &ek);
-        if (ret != CKR_OK) {
-            return ret;
-        }
-
         ret = p11prov_tls13_expand_label(
-            hkdfctx, ek, hkdfctx->prefix, hkdfctx->prefixlen, hkdfctx->label,
+            hkdfctx, (P11PROV_OBJ *)hkdfctx->salt, hkdfctx->prefix, hkdfctx->prefixlen, hkdfctx->label,
             hkdfctx->labellen, info, hashlen, hashlen, &skey_handle);
-        p11prov_obj_free(ek);
         if (ret != CKR_OK) {
             return ret;
         }
 
-        ret = inner_extract_key_value(hkdfctx->provctx, hkdfctx->session,
-                                      skey_handle, saltbuf, saltlen);
-        if (ret != CKR_OK) {
-            return ret;
-        }
+        params.hSaltKey = skey_handle;
+        params.ulSaltType = CKF_HKDF_SALT_KEY;
     }
 
     params.pSalt = saltbuf;
@@ -442,7 +500,7 @@ static CK_RV p11prov_tls13_derive_secret(P11PROV_KDF_CTX *hkdfctx,
     }
 
     ret = inner_derive_key(hkdfctx->provctx, keyobj, &hkdfctx->session,
-                           &mechanism, keylen, dkey_handle);
+                           &mechanism, keylen, dkey_handle, hkdfctx->label);
 
     p11prov_obj_free(zerokey);
     return ret;
@@ -454,9 +512,10 @@ static int p11prov_tls13_kdf_derive(void *ctx, unsigned char *key,
     P11PROV_KDF_CTX *hkdfctx = (P11PROV_KDF_CTX *)ctx;
     CK_OBJECT_HANDLE dkey_handle;
     CK_RV ret;
+    uint32_t tag = OBJ_HANDLE_MAGIC_NUM;
 
-    P11PROV_debug("tls13 hkdf derive (ctx:%p, key:%p[%zu], params:%p)", ctx,
-                  key, keylen, params);
+    P11PROV_debug("p11prov_tls13_kdf_derive (ctx:%p, key:%p[%zu], params:%p)", ctx,
+                   key, keylen, params);
 
     ret = p11prov_hkdf_set_ctx_params(ctx, params);
     if (ret != RET_OSSL_OK) {
@@ -500,10 +559,19 @@ static int p11prov_tls13_kdf_derive(void *ctx, unsigned char *key,
         return RET_OSSL_ERR;
     }
 
-    ret = inner_extract_key_value(hkdfctx->provctx, hkdfctx->session,
+    P11PROV_debug("label = %s, IV_label = %s, key_label = %s, labellen = %lu",
+                   hkdfctx->label, TLS13_HS_IV_LABEL, TLS13_HS_KEY_LABEL, hkdfctx->labellen);
+    if (strncmp(hkdfctx->label, TLS13_HS_IV_LABEL, strlen(TLS13_HS_IV_LABEL))) {
+         memcpy(key, &tag,  sizeof(unsigned int));
+         memcpy(key + sizeof(unsigned int), &dkey_handle,  sizeof(dkey_handle));
+         P11PROV_debug("Returning dkey handle: %lx to OpenSSL", dkey_handle);
+    } else {
+         P11PROV_debug("Returning actual data to OpenSSL for label = %s", hkdfctx->label);
+         ret = inner_extract_key_value(hkdfctx->provctx, hkdfctx->session,
                                   dkey_handle, key, keylen);
-    if (ret != CKR_OK) {
-        return RET_OSSL_ERR;
+        if (ret != CKR_OK) {
+            return RET_OSSL_ERR;
+        }
     }
 
     return RET_OSSL_OK;
@@ -579,22 +647,44 @@ static int p11prov_hkdf_set_ctx_params(void *ctx, const OSSL_PARAM params[])
     if (p) {
         const void *secret = NULL;
         size_t secret_len;
+        CK_OBJECT_HANDLE object_handle = 0;
+        uint32_t *tag = NULL;
 
         ret = OSSL_PARAM_get_octet_string_ptr(p, &secret, &secret_len);
         if (ret != RET_OSSL_OK) {
             return ret;
         }
 
-        /* Create Session and key from key material */
-        p11prov_obj_free(hkdfctx->key);
-        ret = inner_pkcs11_key(hkdfctx, secret, secret_len, &hkdfctx->key);
-        if (ret != CKR_OK) {
-            return RET_OSSL_ERR;
+        tag = secret;
+        if (tag[0] == OBJ_HANDLE_MAGIC_NUM) {
+            object_handle = *(CK_OBJECT_HANDLE_PTR)(tag + 1);
+            P11PROV_debug("Creating a dummy P11PROVOBJ with Object handle = %lx, tag = 0x%x",
+                           object_handle, tag[0]);
+            p11prov_obj_free(hkdfctx->key);
+
+            /*
+             * Slot ID is hardcoded as 0 here.
+             */
+            hkdfctx->key = p11prov_obj_new(hkdfctx->provctx, 0, object_handle,
+                                           CKO_SECRET_KEY);
+            if (!hkdfctx->key) {
+                return RET_OSSL_ERR;
+            }
+        } else {
+            /* Create Session and key from key material */
+            p11prov_obj_free(hkdfctx->key);
+            ret = inner_pkcs11_key(hkdfctx, secret, secret_len, &hkdfctx->key);
+            if (ret != CKR_OK) {
+                return RET_OSSL_ERR;
+            }
         }
     }
 
     p = OSSL_PARAM_locate_const(params, OSSL_KDF_PARAM_SALT);
     if (p) {
+        CK_OBJECT_HANDLE object_handle = 0;
+        uint32_t *tag = NULL;
+
         OPENSSL_clear_free(hkdfctx->salt, hkdfctx->saltlen);
         hkdfctx->salt = NULL;
         ret = OSSL_PARAM_get_octet_string(p, (void **)&hkdfctx->salt, 0,
@@ -602,8 +692,23 @@ static int p11prov_hkdf_set_ctx_params(void *ctx, const OSSL_PARAM params[])
         if (ret != RET_OSSL_OK) {
             return ret;
         }
-        hkdfctx->salt_type = CKF_HKDF_SALT_DATA;
-        P11PROV_debug("set salt (len:%lu)", hkdfctx->saltlen);
+        tag = (uint32_t *)hkdfctx->salt;
+        if (tag[0] == OBJ_HANDLE_MAGIC_NUM) {
+            object_handle = *(CK_OBJECT_HANDLE_PTR)(tag + 1);
+            OPENSSL_clear_free(hkdfctx->salt, hkdfctx->saltlen);
+            P11PROV_debug("Creating a dummy P11PROVOBJ with object handle = %lx with tag = 0x%x in salt",
+                           object_handle, tag[0]);
+            hkdfctx->salt = NULL;
+            hkdfctx->salt = (uint8_t *)p11prov_obj_new(hkdfctx->provctx, 0, object_handle,
+                                                       CKO_SECRET_KEY);
+            if (!hkdfctx->salt) {
+                return RET_OSSL_ERR;
+            }
+            hkdfctx->salt_type = CKF_HKDF_SALT_KEY;
+        } else {
+            hkdfctx->salt_type = CKF_HKDF_SALT_DATA;
+            P11PROV_debug("set salt (len:%lu)", hkdfctx->saltlen);
+        }
     }
 
     if (hkdfctx->is_tls13_kdf) {

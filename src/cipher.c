@@ -319,6 +319,8 @@ static int p11prov_aes_encrypt_init(void *ctx,
 {
     P11PROV_AES_CTX *aesctx = (P11PROV_AES_CTX *)ctx;
     CK_RV ret;
+    CK_OBJECT_HANDLE handle = 0;
+    uint32_t *tag = NULL;
     int result = RET_OSSL_ERR;
 
     ret = p11prov_ctx_status(aesctx->provctx);
@@ -339,10 +341,27 @@ static int p11prov_aes_encrypt_init(void *ctx,
     }
 
     if (key != NULL) {
-        ret = inner_aes_pkcs11_key(aesctx, key, keylen, &aesctx->key);
-        if (ret != CKR_OK) {
-            return RET_OSSL_ERR;
+        tag = (uint32_t *)key;
+        if (tag[0] == OBJ_HANDLE_MAGIC_NUM) {
+            handle = *(CK_OBJECT_HANDLE_PTR)(tag + 1);
+            P11PROV_debug("Object handle = %lx tag = 0x%x", handle, tag[0]);
+            p11prov_obj_free(aesctx->key);
+
+            /*
+             * Slot ID is hardcoded to 0.
+             */
+            aesctx->key = p11prov_obj_new(aesctx->provctx, 0, handle,
+                                          CKO_SECRET_KEY);
+            if (!aesctx->key) {
+                return RET_OSSL_ERR;
+            }
+        } else {
+            ret = inner_aes_pkcs11_key(aesctx, key, keylen, &aesctx->key);
+             if (ret != CKR_OK) {
+                return RET_OSSL_ERR;
+             }
         }
+
         aesctx->key_flag = 1;
     }
 
@@ -375,6 +394,8 @@ static int p11prov_aes_decrypt_init(void *ctx,
 
     P11PROV_AES_CTX *aesctx = (P11PROV_AES_CTX *)ctx;
     CK_RV ret;
+    CK_OBJECT_HANDLE handle = 0;
+    uint32_t *tag = NULL;
     int result = RET_OSSL_ERR;
 
     ret = p11prov_ctx_status(aesctx->provctx);
@@ -394,11 +415,28 @@ static int p11prov_aes_decrypt_init(void *ctx,
     }
 
     if (key != NULL) {
-        ret = inner_aes_pkcs11_key(aesctx, key, keylen, &aesctx->key);
-        if (ret != CKR_OK) {
-            return RET_OSSL_ERR;
+        tag = (uint32_t *)key;
+        if (tag[0] == OBJ_HANDLE_MAGIC_NUM) {
+            handle = *(CK_OBJECT_HANDLE_PTR)(tag + 1);
+            P11PROV_debug("Object handle = %lx tag = 0x%x", handle, tag[0]);
+            p11prov_obj_free(aesctx->key);
+
+            /*
+             * Slot ID is hardcoded to 0.
+             */
+            aesctx->key = p11prov_obj_new(aesctx->provctx, 0, handle,
+                                          CKO_SECRET_KEY);
+            if (!aesctx->key) {
+               return RET_OSSL_ERR;
+            }
+        } else {
+            ret = inner_aes_pkcs11_key(aesctx, key, keylen, &aesctx->key);
+             if (ret != CKR_OK) {
+                return RET_OSSL_ERR;
+             }
         }
-       aesctx->key_flag = 1;
+
+        aesctx->key_flag = 1;
     }
 
     result = p11prov_aes_set_ctx_params(aesctx, params);
@@ -538,24 +576,10 @@ static int p11prov_aes_final(void *ctx, unsigned char *out,
         memcpy(aesctx->tag, out, out_size);
         *outl = 0;   /* At this point, no further encryption is needed */
     } else {
-        /*
-         * DecryptFinal is called two times.
-         * First to fetch out_size value.
-         * Second time to do the actual operation.
-         */
-        out_size = 0;
-        ret = p11prov_DecryptFinal(aesctx->provctx, sess, NULL, &out_size);
-        if (ret != CKR_OK) {
-            P11PROV_raise(aesctx->provctx, ret,
-                          "Failed to get out_size(%d) from C_DecryptFinal call", out_size);
-            goto endsess;
-        }
-        if(out_size) {
-             ret = p11prov_DecryptFinal(aesctx->provctx, sess, out, &out_size);
-             if (ret != CKR_OK) {
-                   goto endsess;
-             }
-        }
+         ret = p11prov_DecryptFinal(aesctx->provctx, sess, out, &out_size);
+         if (ret != CKR_OK) {
+              goto endsess;
+         }
         P11PROV_debug("Decrypted text = %s Decrypted length = %lu", out, out_size);
         *outl = out_size;
     }

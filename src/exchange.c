@@ -1,5 +1,7 @@
 /* Copyright (C) 2022 Simo Sorce <simo@redhat.com>
-   SPDX-License-Identifier: Apache-2.0 */
+   SPDX-License-Identifier: Apache-2.0
+   Copyright 2025 NXP
+*/
 
 #include "provider.h"
 #include <string.h>
@@ -213,19 +215,28 @@ static int p11prov_ecdh_derive(void *ctx, unsigned char *secret,
     CK_BBOOL val_true = CK_TRUE;
     CK_BBOOL val_false = CK_FALSE;
     CK_ULONG key_size = outlen;
-    CK_ATTRIBUTE key_template[6] = {
+#define ECDH_KEY_DERIVE_TEMPLATE_SIZE 7
+    CK_ATTRIBUTE key_template[ECDH_KEY_DERIVE_TEMPLATE_SIZE] = {
         { CKA_CLASS, &key_class, sizeof(key_class) },
         { CKA_KEY_TYPE, &key_type, sizeof(key_type) },
         { CKA_SENSITIVE, &val_false, sizeof(val_false) },
         { CKA_EXTRACTABLE, &val_true, sizeof(val_true) },
         { CKA_VALUE_LEN, &key_size, sizeof(key_size) },
-        { CKA_TOKEN, &val_false, sizeof(val_false) },
+        /*
+         * Need to save objects as token (i.e. CKA_TOKEN as true),
+         * so that it gets available in next HKDF operation.
+         * CKA_DERIVE is set true, as these objects will be used
+         * as base key in subsequent HKDF operations.
+         */
+        { CKA_TOKEN, &val_true, sizeof(val_true) },
+        { CKA_DERIVE, &val_true, sizeof(val_true) },
     };
     CK_MECHANISM mechanism;
     P11PROV_SESSION *session = NULL;
     CK_OBJECT_HANDLE handle;
     CK_OBJECT_HANDLE secret_handle;
     CK_SLOT_ID slotid;
+    uint32_t magic_number = OBJ_HANDLE_MAGIC_NUM;
     struct fetch_attrs attrs[1];
     int num = 0;
     CK_RV ret;
@@ -281,21 +292,20 @@ static int p11prov_ecdh_derive(void *ctx, unsigned char *secret,
     }
 
     ret = p11prov_derive_key(ecdhctx->provctx, slotid, &mechanism, handle,
-                             key_template, 6, &session, &secret_handle);
+                             key_template, ECDH_KEY_DERIVE_TEMPLATE_SIZE,
+                             &session, &secret_handle);
     if (ret != CKR_OK) {
         return RET_OSSL_ERR;
     }
+    P11PROV_debug("secret handle: %lu", secret_handle);
+    memcpy(secret, &magic_number, sizeof(unsigned int));
+    memcpy(secret + sizeof(unsigned int), &secret_handle, sizeof(secret_handle));
 
+    P11PROV_debug("secret length: %lu out length: %lu", *psecretlen, outlen);
+    *psecretlen = outlen;
     P11PROV_debug("ECDH derived hey handle: %lu", secret_handle);
-    FA_SET_BUF_VAL(attrs, num, CKA_VALUE, secret, key_size, true);
-    ret = p11prov_fetch_attributes(ecdhctx->provctx, session, secret_handle,
-                                   attrs, num);
-    p11prov_return_session(session);
-    if (ret != CKR_OK) {
-        P11PROV_debug("ecdh failed to retrieve secret %lu", ret);
-        return RET_OSSL_ERR;
-    }
-    FA_GET_LEN(attrs, 0, *psecretlen);
+
+    //TBD Need to delete this shared secret token object after HKDF operation.
     return RET_OSSL_OK;
 }
 

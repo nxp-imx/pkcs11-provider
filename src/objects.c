@@ -1453,6 +1453,9 @@ P11PROV_OBJ *p11prov_CreateKeyObject(P11PROV_CTX *provctx, P11PROV_SESSION *sess
         P11PROV_debug("Failed to query object attributes (%lu)", ret);
         p11prov_fetch_attrs_free(attrs, num);
     }
+    P11PROV_debug("p11prov_CreateKeyObject exit with object handle %lx",
+                   key_handle);
+
     return obj;
 }
 
@@ -1552,7 +1555,7 @@ again:
     if (!s) {
         ret =
             p11prov_get_session(ctx, &slotid, NULL, NULL, mechanism->mechanism,
-                                NULL, NULL, false, false, &s);
+                                NULL, NULL, false, true, &s);
         if (ret != CKR_OK) {
             P11PROV_raise(ctx, ret, "Failed to open session on slot %lu",
                           slotid);

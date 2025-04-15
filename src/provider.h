@@ -141,6 +141,7 @@ bool p11prov_ctx_is_call_blocked(P11PROV_CTX *ctx, uint64_t mask);
 bool p11prov_ctx_no_session_callbacks(P11PROV_CTX *ctx);
 
 CK_INFO p11prov_ctx_get_ck_info(P11PROV_CTX *ctx);
+#define OBJ_HANDLE_MAGIC_NUM 0x21212121
 
 #include "debug.h"
 
