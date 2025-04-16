@@ -1381,10 +1381,15 @@ static void *p11prov_ec_gen(void *genctx, OSSL_CALLBACK *cb_fn, void *cb_arg)
 
         allowed_mech_attr.type = CKA_ALLOWED_MECHANISMS;
         allowed_mech_attr.pValue = allowed_mech;
-        allowed_mech_attr.ulValueLen = sizeof(allowed_mech)/
-                                       sizeof(CK_MECHANISM_TYPE);
+        allowed_mech_attr.ulValueLen = sizeof(allowed_mech);
 
         privkey_template[EC_PRIVKEY_TMPL_SIZE - 1] = allowed_mech_attr;
+        /*
+         * Have ELE requirement to either set DERIVE or SIGN for private key
+         * and either DERIVE or VERIFY for public key
+         */
+        privkey_template[4].pValue = DISCARD_CONST(&val_false);
+        pubkey_template[2].pValue = DISCARD_CONST(&val_false);
     } else {
         privtsize = privtsize - 1;
     }
