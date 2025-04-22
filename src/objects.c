@@ -1,5 +1,7 @@
 /* Copyright (C) 2022 Simo Sorce <simo@redhat.com>
-   SPDX-License-Identifier: Apache-2.0 */
+   SPDX-License-Identifier: Apache-2.0
+   Copyright 2025 NXP
+*/
 
 #include "provider.h"
 #include <string.h>
