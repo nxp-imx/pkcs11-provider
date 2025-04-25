@@ -171,24 +171,25 @@ static int inner_extract_key_value(P11PROV_CTX *ctx, P11PROV_SESSION *session,
     return CKR_OK;
 }
 
+const CK_BBOOL true_val = CK_TRUE;
+const CK_BBOOL false_val = CK_FALSE;
+
 static void p11prov_create_secret_key_template(CK_ATTRIBUTE *key_template, size_t *template_size,
                                                CK_OBJECT_CLASS *class, CK_KEY_TYPE *key_type,
                                                CK_BBOOL include_sign)
 {
-    CK_BBOOL val_true = CK_TRUE;
-    CK_BBOOL val_false = CK_FALSE;
     size_t index = *template_size;
 
     CKATTR_TEMP_ASSIGN(key_template[index], CKA_CLASS, class, sizeof(CK_OBJECT_CLASS), index);
-    CKATTR_TEMP_ASSIGN(key_template[index], CKA_ENCRYPT, &val_true, sizeof(val_true), index);
-    CKATTR_TEMP_ASSIGN(key_template[index], CKA_DECRYPT, &val_true, sizeof(val_true), index);
-    CKATTR_TEMP_ASSIGN(key_template[index], CKA_DERIVE, &val_true, sizeof(val_true), index);
+    CKATTR_TEMP_ASSIGN(key_template[index], CKA_ENCRYPT, &true_val, sizeof(true_val), index);
+    CKATTR_TEMP_ASSIGN(key_template[index], CKA_DECRYPT, &true_val, sizeof(true_val), index);
+    CKATTR_TEMP_ASSIGN(key_template[index], CKA_DERIVE, &true_val, sizeof(true_val), index);
     CKATTR_TEMP_ASSIGN(key_template[index], CKA_KEY_TYPE, key_type, sizeof(CK_KEY_TYPE), index);
-    CKATTR_TEMP_ASSIGN(key_template[index], CKA_EXTRACTABLE, &val_false, sizeof(val_false), index);
-    CKATTR_TEMP_ASSIGN(key_template[index], CKA_SENSITIVE, &val_true, sizeof(val_true), index);
+    CKATTR_TEMP_ASSIGN(key_template[index], CKA_EXTRACTABLE, &false_val, sizeof(false_val), index);
+    CKATTR_TEMP_ASSIGN(key_template[index], CKA_SENSITIVE, &true_val, sizeof(true_val), index);
 
     if (include_sign) {
-        CKATTR_TEMP_ASSIGN(key_template[index], CKA_SIGN, &val_true, sizeof(val_true), index);
+        CKATTR_TEMP_ASSIGN(key_template[index], CKA_SIGN, &true_val, sizeof(true_val), index);
     }
     *template_size = index;
 }
@@ -196,11 +197,10 @@ static void p11prov_create_secret_key_template(CK_ATTRIBUTE *key_template, size_
 static void p11prov_create_data_template(CK_ATTRIBUTE *key_template, size_t *template_size,
                                          CK_OBJECT_CLASS *class)
 {
-    CK_BBOOL val_true = CK_TRUE;
     size_t index = *template_size;
 
     CKATTR_TEMP_ASSIGN(key_template[index], CKA_CLASS, class, sizeof(CK_OBJECT_CLASS), index);
-    CKATTR_TEMP_ASSIGN(key_template[index], CKA_MODIFIABLE, &val_true, sizeof(val_true), index);
+    CKATTR_TEMP_ASSIGN(key_template[index], CKA_MODIFIABLE, &true_val, sizeof(true_val), index);
    *template_size = index;
 }
 
@@ -213,8 +213,6 @@ static int inner_derive_key(P11PROV_CTX *ctx, P11PROV_OBJ *key,
                             size_t keylen, CK_OBJECT_HANDLE *dkey_handle, uint8_t *label)
 {
     CK_OBJECT_CLASS class;
-    CK_BBOOL val_true = CK_TRUE;
-    CK_BBOOL val_false = CK_FALSE;
     CK_BBOOL include_sign = CK_FALSE;
     CK_ULONG key_size = keylen;
     CK_KEY_TYPE key_type;
@@ -226,7 +224,7 @@ static int inner_derive_key(P11PROV_CTX *ctx, P11PROV_OBJ *key,
     CK_ATTRIBUTE key_template[MAX_KEY_TEMPLATE_SIZE] = {0};
     size_t key_template_size = 0;
 
-    CKATTR_TEMP_ASSIGN(key_template[0], CKA_TOKEN, &val_true, sizeof(val_true), key_template_size);
+    CKATTR_TEMP_ASSIGN(key_template[0], CKA_TOKEN, &true_val, sizeof(true_val), key_template_size);
     CKATTR_TEMP_ASSIGN(key_template[1], CKA_VALUE_LEN, &key_size, sizeof(key_size), key_template_size);
 
     if (strncmp(label, TLS13_HS_IV_LABEL, strlen(TLS13_HS_IV_LABEL))) {
