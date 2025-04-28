@@ -212,10 +212,15 @@ static int p11prov_ecdh_derive(void *ctx, unsigned char *secret,
     CK_ATTRIBUTE *ec_point;
     CK_OBJECT_CLASS key_class = CKO_SECRET_KEY;
     CK_KEY_TYPE key_type = CKK_GENERIC_SECRET;
+    CK_MECHANISM_TYPE ecdhe_key_allowed_mech[1] = { CKM_HKDF_DERIVE };
     CK_BBOOL val_true = CK_TRUE;
     CK_BBOOL val_false = CK_FALSE;
     CK_ULONG key_size = outlen;
-#define ECDH_KEY_DERIVE_TEMPLATE_SIZE 7
+    CK_INFO info = { };
+    CK_ATTRIBUTE allowed_mech_attr = { };
+
+    info = p11prov_ctx_get_ck_info(ecdhctx->provctx);
+#define ECDH_KEY_DERIVE_TEMPLATE_SIZE 8
     CK_ATTRIBUTE key_template[ECDH_KEY_DERIVE_TEMPLATE_SIZE] = {
         { CKA_CLASS, &key_class, sizeof(key_class) },
         { CKA_KEY_TYPE, &key_type, sizeof(key_type) },
@@ -231,6 +236,17 @@ static int p11prov_ecdh_derive(void *ctx, unsigned char *secret,
         { CKA_TOKEN, &val_true, sizeof(val_true) },
         { CKA_DERIVE, &val_true, sizeof(val_true) },
     };
+    int template_size = ECDH_KEY_DERIVE_TEMPLATE_SIZE;
+    if (!strncmp((const char *)info.libraryDescription, SMW_LIBRARY_DESCRIPTION,
+                 strlen(SMW_LIBRARY_DESCRIPTION))) {
+        allowed_mech_attr.type = CKA_ALLOWED_MECHANISMS;
+        allowed_mech_attr.pValue = ecdhe_key_allowed_mech;
+        allowed_mech_attr.ulValueLen = sizeof(ecdhe_key_allowed_mech);
+        key_template[ECDH_KEY_DERIVE_TEMPLATE_SIZE - 1] = allowed_mech_attr;
+    } else {
+        template_size = template_size - 1;
+    }
+
     CK_MECHANISM mechanism;
     P11PROV_SESSION *session = NULL;
     CK_OBJECT_HANDLE handle;
@@ -292,7 +308,7 @@ static int p11prov_ecdh_derive(void *ctx, unsigned char *secret,
     }
 
     ret = p11prov_derive_key(ecdhctx->provctx, slotid, &mechanism, handle,
-                             key_template, ECDH_KEY_DERIVE_TEMPLATE_SIZE,
+                             key_template, template_size,
                              &session, &secret_handle);
     if (ret != CKR_OK) {
         return RET_OSSL_ERR;

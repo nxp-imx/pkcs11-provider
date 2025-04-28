@@ -84,6 +84,9 @@
 #define P11PROV_PARAM_KEY_USAGE "pkcs11_key_usage"
 #define P11PROV_PARAM_SLOT_ID "pkcs11_slot_id"
 
+/* SMW PKCS#11 library */
+#define SMW_LIBRARY_DESCRIPTION "Interface with SMW Library"
+
 typedef struct p11prov_ctx P11PROV_CTX;
 typedef struct p11prov_module_ctx P11PROV_MODULE;
 typedef struct p11prov_interface P11PROV_INTERFACE;

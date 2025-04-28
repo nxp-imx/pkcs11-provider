@@ -1496,8 +1496,13 @@ P11PROV_OBJ *p11prov_create_hkdf_secret_key(P11PROV_CTX *provctx,
     CK_KEY_TYPE key_type = CKK_GENERIC_SECRET;
     CK_BBOOL val_true = CK_TRUE;
     CK_BBOOL val_token = session_key ? CK_FALSE : CK_TRUE;
+    CK_MECHANISM_TYPE allowed_mech[1] = { CKM_HKDF_DERIVE };
+    CK_INFO info = { };
+    CK_ATTRIBUTE allowed_mech_attr = { };
 
-#define HKDF_TMPL_SIZE 5
+    info = p11prov_ctx_get_ck_info(provctx);
+
+#define HKDF_TMPL_SIZE 6
     CK_ATTRIBUTE key_template[HKDF_TMPL_SIZE] = {
         { CKA_CLASS, &key_class, sizeof(key_class) },
         { CKA_KEY_TYPE, &key_type, sizeof(key_type) },
@@ -1505,12 +1510,22 @@ P11PROV_OBJ *p11prov_create_hkdf_secret_key(P11PROV_CTX *provctx,
         { CKA_DERIVE, &val_true, sizeof(val_true) },
         { CKA_VALUE, (void *)secret, secretlen },
     };
+    int hkdf_tmpl_size = HKDF_TMPL_SIZE;
+    if (!strncmp((const char *)info.libraryDescription, SMW_LIBRARY_DESCRIPTION,
+                 strlen(SMW_LIBRARY_DESCRIPTION))) {
+        allowed_mech_attr.type = CKA_ALLOWED_MECHANISMS;
+        allowed_mech_attr.pValue = allowed_mech;
+        allowed_mech_attr.ulValueLen = sizeof(allowed_mech);
+        key_template[HKDF_TMPL_SIZE - 1] = allowed_mech_attr;
+    } else {
+        hkdf_tmpl_size = hkdf_tmpl_size - 1;
+    }
 
     P11PROV_debug("keys: create hkdf secret key (key_type:%lx key_class:%lx secret:%p)",
                    key_type, key_class, secret);
 
     return p11prov_CreateKeyObject(provctx, session, secretlen, key_template,
-                                   HKDF_TMPL_SIZE, key_type, key_class, val_token);
+                                   hkdf_tmpl_size, key_type, key_class, val_token);
 }
 
 P11PROV_OBJ *p11prov_create_hmac_secret_key(P11PROV_CTX *provctx,
