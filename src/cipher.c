@@ -531,9 +531,24 @@ static int p11prov_aes_update(void *ctx, unsigned char *out, size_t *outl,
                        *outl, outsize, out_size, inl);
         ret =  p11prov_EncryptUpdate(aesctx->provctx, sess, (void *)in, inl, out, &out_size);
     } else {
-        memcpy(in + inl, aesctx->tag, aesctx->taglen);
+        char *input = malloc(inl + aesctx->taglen);
+        if (!input)
+            goto endsess;
+
+        memcpy(input, in, inl);
+        memcpy(input + inl, aesctx->tag, aesctx->taglen);
         inl = inl + aesctx->taglen;
-        ret = p11prov_DecryptUpdate(aesctx->provctx, sess, (void *)in, inl, out, &out_size);
+        ret =  p11prov_DecryptUpdate(aesctx->provctx, sess, (void *)input, inl, NULL, &out_size);
+        if (ret != CKR_OK) {
+            P11PROV_raise(aesctx->provctx, ret,
+                          "Failed to get out_size(%d) from C_DecryptUpdate call", out_size);
+            free(input);
+            goto endsess;
+        }
+        P11PROV_debug("out_size = %lu inl = %lu",
+                       out_size, inl);
+        ret = p11prov_DecryptUpdate(aesctx->provctx, sess, (void *)input, inl, out, &out_size);
+        free(input);
     }
     if (ret != CKR_OK) {
        goto endsess;
@@ -576,10 +591,23 @@ static int p11prov_aes_final(void *ctx, unsigned char *out,
         memcpy(aesctx->tag, out, out_size);
         *outl = 0;   /* At this point, no further encryption is needed */
     } else {
-         ret = p11prov_DecryptFinal(aesctx->provctx, sess, out, &out_size);
-         if (ret != CKR_OK) {
-              goto endsess;
-         }
+        /*
+         * DecryptFinal is called two times.
+         * First to fetch out_size value.
+         * Second time to do the actual operation.
+         */
+        out_size = 0;
+        ret = p11prov_DecryptFinal(aesctx->provctx, sess, NULL, &out_size);
+        if (ret != CKR_OK) {
+            P11PROV_raise(aesctx->provctx, ret,
+                          "Failed to get out_size(%d) from C_DecryptFinal call", out_size);
+            goto endsess;
+        }
+        P11PROV_debug("Decrypted length = %lu",  out_size);
+        ret = p11prov_DecryptFinal(aesctx->provctx, sess, out, &out_size);
+        if (ret != CKR_OK) {
+            goto endsess;
+        }
         P11PROV_debug("Decrypted text = %s Decrypted length = %lu", out, out_size);
         *outl = out_size;
     }
