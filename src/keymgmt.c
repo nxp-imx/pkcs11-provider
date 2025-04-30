@@ -1371,9 +1371,8 @@ static void *p11prov_ec_gen(void *genctx, OSSL_CALLBACK *cb_fn, void *cb_arg)
 
     int pubtsize = EC_PUBKEY_TMPL_SIZE;
     int privtsize = EC_PRIVKEY_TMPL_SIZE;
-
-    if ((strstr((const char *)info.libraryDescription, "SMW") != NULL) &&
-        ctx->tls_version) {
+    if (!strncmp((const char *)info.libraryDescription, SMW_LIBRARY_DESCRIPTION,
+                 strlen(SMW_LIBRARY_DESCRIPTION)) && ctx->tls_version) {
         P11PROV_debug("Adding allowed mechanism for SMW PKCS#11");
         if (ctx->tls_version == TLS1_3_VERSION) {
             allowed_mech[0] = CKM_HKDF_DERIVE;
