@@ -211,6 +211,8 @@ static void p11prov_create_data_template(CK_ATTRIBUTE *key_template, size_t *tem
 #define TLS13_HS_KEY_LABEL "key"
 #define TLS13_HS_IV_LABEL "iv"
 #define TLS13_HS_FINISHED_LABEL "finished"
+#define SHA256_KEY_SIZE 32
+#define SHA384_KEY_SIZE 48
 
 static int inner_derive_key(P11PROV_CTX *ctx, P11PROV_OBJ *key,
                             P11PROV_SESSION **session, CK_MECHANISM *mechanism,
@@ -246,8 +248,13 @@ static int inner_derive_key(P11PROV_CTX *ctx, P11PROV_OBJ *key,
        derived_key_allowed_mech = CKM_AES_GCM;
        derive = CK_FALSE;
     } else if (!strncmp(label, TLS13_HS_FINISHED_LABEL, strlen(TLS13_HS_FINISHED_LABEL))) {
-       key_type = CKK_SHA256_HMAC;
-       derived_key_allowed_mech = CKM_SHA256_HMAC;
+       if (key_size == SHA256_KEY_SIZE) {
+           key_type = CKK_SHA256_HMAC;
+           derived_key_allowed_mech = CKM_SHA256_HMAC;
+        } else if (key_size == SHA384_KEY_SIZE) {
+           key_type = CKK_SHA384_HMAC;
+           derived_key_allowed_mech = CKM_SHA384_HMAC;
+        }
        include_sign = CK_TRUE;
     } else {
        key_type = CKK_GENERIC_SECRET;
