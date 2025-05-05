@@ -1548,6 +1548,21 @@ P11PROV_OBJ *p11prov_create_hmac_secret_key(P11PROV_CTX *provctx,
         { CKA_VALUE, (void *)secret, secretlen },
     };
 
+    switch (secretlen) {
+    case SHA224_KEY_BIT_SIZE:
+        key_type = CKK_SHA224_HMAC;
+        break;
+    case SHA256_KEY_BIT_SIZE:
+        key_type = CKK_SHA256_HMAC;
+        break;
+    case SHA384_KEY_BIT_SIZE:
+        key_type = CKK_SHA384_HMAC;
+        break;
+    case SHA512_KEY_BIT_SIZE:
+        key_type = CKK_SHA512_HMAC;
+        break;
+    }
+
     P11PROV_debug(
         "keys: create hmac secret key (key_type:%lx key_class:%lx secret:%p)",
         key_type, key_class, secret);
