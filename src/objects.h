@@ -125,4 +125,9 @@ P11PROV_OBJ *p11prov_obj_find_associated(P11PROV_OBJ *obj,
 extern const CK_BYTE ed25519_ec_params[];
 extern const CK_BYTE ed448_ec_params[];
 
+#define SHA224_KEY_BIT_SIZE 224
+#define SHA256_KEY_BIT_SIZE 256
+#define SHA384_KEY_BIT_SIZE 384
+#define SHA512_KEY_BIT_SIZE 512
+
 #endif /* _OBJECTS_H */
