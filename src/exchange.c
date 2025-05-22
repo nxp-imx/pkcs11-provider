@@ -220,7 +220,7 @@ static int p11prov_ecdh_derive(void *ctx, unsigned char *secret,
     CK_ATTRIBUTE allowed_mech_attr = { };
 
     info = p11prov_ctx_get_ck_info(ecdhctx->provctx);
-#define ECDH_KEY_DERIVE_TEMPLATE_SIZE 8
+#define ECDH_KEY_DERIVE_TEMPLATE_SIZE 9
     CK_ATTRIBUTE key_template[ECDH_KEY_DERIVE_TEMPLATE_SIZE] = {
         { CKA_CLASS, &key_class, sizeof(key_class) },
         { CKA_KEY_TYPE, &key_type, sizeof(key_type) },
@@ -235,6 +235,7 @@ static int p11prov_ecdh_derive(void *ctx, unsigned char *secret,
          */
         { CKA_TOKEN, &val_true, sizeof(val_true) },
         { CKA_DERIVE, &val_true, sizeof(val_true) },
+        { CKA_SIGN, &val_true, sizeof(val_true) },
     };
     int template_size = ECDH_KEY_DERIVE_TEMPLATE_SIZE;
     if (!strncmp((const char *)info.libraryDescription, SMW_LIBRARY_DESCRIPTION,
