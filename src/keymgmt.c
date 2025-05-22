@@ -1377,7 +1377,7 @@ static void *p11prov_ec_gen(void *genctx, OSSL_CALLBACK *cb_fn, void *cb_arg)
         if (ctx->tls_version == TLS1_3_VERSION) {
             allowed_mech[0] = CKM_HKDF_DERIVE;
         } else if (ctx->tls_version == TLS1_2_VERSION) {
-            allowed_mech[0] = CKM_TLS12_MASTER_KEY_DERIVE;
+            allowed_mech[0] = CKM_TLS12_MASTER_KEY_DERIVE_DH;
         }
 
         allowed_mech_attr.type = CKA_ALLOWED_MECHANISMS;
