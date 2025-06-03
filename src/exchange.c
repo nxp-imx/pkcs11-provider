@@ -313,13 +313,31 @@ static int p11prov_ecdh_derive(void *ctx, unsigned char *secret,
     if (ret != CKR_OK) {
         return RET_OSSL_ERR;
     }
-    P11PROV_debug("secret handle: %lu", secret_handle);
-    memcpy(secret, &magic_number, sizeof(unsigned int));
-    memcpy(secret + sizeof(unsigned int), &secret_handle, sizeof(secret_handle));
 
-    P11PROV_debug("secret length: %lu out length: %lu", *psecretlen, outlen);
-    *psecretlen = outlen;
-    P11PROV_debug("ECDH derived hey handle: %lu", secret_handle);
+    /*
+     * FIXME: Checking based on library info, is just a workaround.
+     * Need to change this logic in future.
+     */
+    if (!strncmp((const char *)info.libraryDescription, SMW_LIBRARY_DESCRIPTION,
+                 strlen(SMW_LIBRARY_DESCRIPTION))) {
+        P11PROV_debug("secret handle: %lu", secret_handle);
+        memcpy(secret, &magic_number, sizeof(unsigned int));
+        memcpy(secret + sizeof(unsigned int), &secret_handle, sizeof(secret_handle));
+
+        P11PROV_debug("secret length: %lu out length: %lu", *psecretlen, outlen);
+        *psecretlen = outlen;
+        P11PROV_debug("ECDH derived hey handle: %lu", secret_handle);
+    } else {
+        FA_SET_BUF_VAL(attrs, num, CKA_VALUE, secret, key_size, true);
+        ret = p11prov_fetch_attributes(ecdhctx->provctx, session, secret_handle,
+                                       attrs, num);
+        p11prov_return_session(session);
+        if (ret != CKR_OK) {
+            P11PROV_debug("ecdh failed to retrieve secret %lu", ret);
+            return RET_OSSL_ERR;
+        }
+        FA_GET_LEN(attrs, 0, *psecretlen);
+    }
 
     //TBD Need to delete this shared secret token object after HKDF operation.
     return RET_OSSL_OK;
