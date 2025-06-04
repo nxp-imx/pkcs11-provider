@@ -56,6 +56,7 @@ typedef struct p11prov_aes_ctx {
 
     unsigned char *aad;
     size_t aadlen;
+    size_t tls_aad_pad_sz;
     bool aad_flag;
 
     unsigned char *tag;
@@ -95,6 +96,7 @@ static void *p11prov_aes_newctx(void *provctx, int size, CK_ULONG mechanism)
     aesctx->keylen = size / 8;
     aesctx->ivlen = IV_SIZE;
     aesctx->taglen = TAG_SIZE;
+    aesctx->tls_aad_pad_sz = 0;
 
     aesctx->iv = OPENSSL_zalloc(aesctx->ivlen);
     if (!aesctx->iv) {
@@ -614,6 +616,7 @@ static int p11prov_aes_final(void *ctx, unsigned char *out,
     /* Reinitialize aad_flag & iv_flag for next record */
     aesctx->iv_flag = 0;
     aesctx->aad_flag = 0;
+    aesctx->tls_aad_pad_sz = 0;
 
     result = RET_OSSL_OK;
 
@@ -661,6 +664,21 @@ static int p11prov_aes_get_ctx_params(void *vctx, OSSL_PARAM params[])
     if (p != NULL && !OSSL_PARAM_set_size_t(p, ctx->keylen)) {
         ERR_raise(ERR_LIB_PROV, PROV_R_FAILED_TO_SET_PARAMETER);
         return RET_OSSL_ERR;
+    }
+
+    p = OSSL_PARAM_locate(params, OSSL_CIPHER_PARAM_AEAD_TLS1_AAD_PAD);
+    if (p != NULL && !OSSL_PARAM_set_size_t(p, ctx->tls_aad_pad_sz)) {
+        ERR_raise(ERR_LIB_PROV, PROV_R_FAILED_TO_SET_PARAMETER);
+        return RET_OSSL_ERR;
+    }
+
+    p = OSSL_PARAM_locate(params, OSSL_CIPHER_PARAM_IV);
+    if (p != NULL) {
+        if (!OSSL_PARAM_set_octet_string(p, ctx->iv, p->data_size)
+            && !OSSL_PARAM_set_octet_ptr(p, &ctx->iv, p->data_size)) {
+            ERR_raise(ERR_LIB_PROV, PROV_R_FAILED_TO_SET_PARAMETER);
+            return RET_OSSL_ERR;
+        }
     }
 
     return RET_OSSL_OK;
@@ -728,6 +746,7 @@ static int p11prov_aes_set_ctx_params(void *vctx, const OSSL_PARAM params[])
         memcpy(ctx->aad, p->data, p->data_size);
         ctx->aadlen = p->data_size;
         ctx->aad_flag = 1;
+        ctx->tls_aad_pad_sz = EVP_GCM_TLS_TAG_LEN;
     }
 
     return RET_OSSL_OK;
@@ -738,6 +757,7 @@ static const OSSL_PARAM *p11prov_aes_gettable_ctx_params(void *ctx, void *provct
     static const OSSL_PARAM params[] = {
         OSSL_PARAM_size_t(OSSL_CIPHER_PARAM_KEYLEN, NULL),
         OSSL_PARAM_size_t(OSSL_CIPHER_PARAM_AEAD_TAGLEN, NULL),
+        OSSL_PARAM_size_t(OSSL_CIPHER_PARAM_AEAD_TLS1_AAD_PAD, NULL),
         OSSL_PARAM_octet_string(OSSL_CIPHER_PARAM_AEAD_TAG, NULL, 0),
         OSSL_PARAM_END
     };
