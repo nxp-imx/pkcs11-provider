@@ -53,6 +53,7 @@ typedef struct p11prov_aes_ctx {
     unsigned char *iv;
     bool iv_flag;
     size_t ivlen;
+    size_t fixed_ivlen;
 
     unsigned char *aad;
     size_t aadlen;
@@ -95,6 +96,7 @@ static void *p11prov_aes_newctx(void *provctx, int size, CK_ULONG mechanism)
      /* Saving key length in bytes */
     aesctx->keylen = size / 8;
     aesctx->ivlen = IV_SIZE;
+    aesctx->fixed_ivlen = 0;
     aesctx->taglen = TAG_SIZE;
     aesctx->tls_aad_pad_sz = 0;
 
@@ -738,6 +740,33 @@ static int p11prov_aes_set_ctx_params(void *vctx, const OSSL_PARAM params[])
         }
     }
 
+    p = OSSL_PARAM_locate_const(params, OSSL_CIPHER_PARAM_AEAD_TLS1_IV_FIXED);
+    if (p != NULL) {
+        if (p->data_type != OSSL_PARAM_OCTET_STRING) {
+            ERR_raise(ERR_LIB_PROV, PROV_R_FAILED_TO_GET_PARAMETER);
+            return RET_OSSL_ERR;
+        }
+
+        /* Special case: -1 length restores whole IV */
+        if (p->data_size == (size_t)-1) {
+            memcpy(ctx->iv, p->data, ctx->ivlen);
+            ctx->fixed_ivlen = ctx->ivlen;
+            ctx->iv_flag = true;
+        } else if ((p->data_size < EVP_GCM_TLS_FIXED_IV_LEN)
+                   || (ctx->ivlen - (int)p->data_size)
+                          < EVP_GCM_TLS_EXPLICIT_IV_LEN) {
+            /* Fixed field must be at least 4 bytes and invocation field at least 8 */
+            ERR_raise(ERR_LIB_PROV, PROV_R_INVALID_IV_LENGTH);
+            return RET_OSSL_ERR;
+        }
+
+        if (p->data_size > 0) {
+            memcpy(ctx->iv, p->data, p->data_size);
+            ctx->fixed_ivlen = p->data_size;
+            ctx->iv_flag = true;
+        }
+    }
+
     p = OSSL_PARAM_locate_const(params, OSSL_CIPHER_PARAM_AEAD_TLS1_AAD);
     if (p != NULL) {
         ctx->aad = OPENSSL_zalloc(p->data_size);
@@ -771,6 +800,7 @@ static const OSSL_PARAM *p11prov_aes_settable_ctx_params(void *ctx, void *provct
         OSSL_PARAM_size_t(OSSL_CIPHER_PARAM_IVLEN, NULL),
         OSSL_PARAM_octet_string(OSSL_CIPHER_PARAM_AEAD_TAG, NULL, 0),
         OSSL_PARAM_octet_string(OSSL_CIPHER_PARAM_AEAD_TLS1_AAD, NULL, 0),
+        OSSL_PARAM_octet_string(OSSL_CIPHER_PARAM_AEAD_TLS1_IV_FIXED, NULL, 0),
         OSSL_PARAM_END
     };
     return params;
