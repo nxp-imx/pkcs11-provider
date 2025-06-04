@@ -64,6 +64,8 @@ typedef struct p11prov_aes_ctx {
     size_t taglen;
 
     int operation;
+
+    bool init_done;
 } P11PROV_AES_CTX;
 
 DISPATCH_CIPHER_FN(aes, freectx);
@@ -99,6 +101,7 @@ static void *p11prov_aes_newctx(void *provctx, int size, CK_ULONG mechanism)
     aesctx->fixed_ivlen = 0;
     aesctx->taglen = TAG_SIZE;
     aesctx->tls_aad_pad_sz = 0;
+    aesctx->init_done = false;
 
     aesctx->iv = OPENSSL_zalloc(aesctx->ivlen);
     if (!aesctx->iv) {
@@ -311,6 +314,8 @@ static int p11prov_enc_dec_init(P11PROV_AES_CTX *aesctx)
         return RET_OSSL_ERR;
     }
 
+    aesctx->init_done = true;
+
     return RET_OSSL_OK;
 }
 
@@ -504,6 +509,13 @@ static int p11prov_aes_update(void *ctx, unsigned char *out, size_t *outl,
         return RET_OSSL_OK;
     }
 
+    if (!aesctx->init_done) {
+        ret = p11prov_enc_dec_init(aesctx);
+        if (ret != RET_OSSL_OK) {
+            return ret;
+        }
+    }
+
     if (aesctx->session == NULL) {
         slotid = p11prov_obj_get_slotid(aesctx->key);
         if (slotid == CK_UNAVAILABLE_INFORMATION) {
@@ -618,6 +630,7 @@ static int p11prov_aes_final(void *ctx, unsigned char *out,
     /* Reinitialize aad_flag & iv_flag for next record */
     aesctx->iv_flag = 0;
     aesctx->aad_flag = 0;
+    aesctx->init_done = 0;
     aesctx->tls_aad_pad_sz = 0;
 
     result = RET_OSSL_OK;
