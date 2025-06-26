@@ -782,13 +782,34 @@ static int p11prov_aes_set_ctx_params(void *vctx, const OSSL_PARAM params[])
 
     p = OSSL_PARAM_locate_const(params, OSSL_CIPHER_PARAM_AEAD_TLS1_AAD);
     if (p != NULL) {
+        size_t record_len;
+
+        if (p->data_size != EVP_AEAD_TLS1_AAD_LEN) return RET_OSSL_ERR;
+        if (ctx->aad) OPENSSL_clear_free(ctx->aad, ctx->aadlen);
+
         ctx->aad = OPENSSL_zalloc(p->data_size);
         if (!ctx->aad)
             return RET_OSSL_ERR;
+
         memcpy(ctx->aad, p->data, p->data_size);
         ctx->aadlen = p->data_size;
         ctx->aad_flag = 1;
         ctx->tls_aad_pad_sz = EVP_GCM_TLS_TAG_LEN;
+
+        record_len = ctx->aad[ctx->aadlen - 2] << 8 | ctx->aad[ctx->aadlen - 1];
+        /* Correct length for explicit iv. */
+        if (record_len < EVP_GCM_TLS_EXPLICIT_IV_LEN) return RET_OSSL_ERR;
+
+        record_len -= EVP_GCM_TLS_EXPLICIT_IV_LEN;
+
+        /* If decrypting correct for tag. */
+        if (!ctx->operation) {
+            if (record_len < EVP_GCM_TLS_TAG_LEN) return RET_OSSL_ERR;
+            record_len -= EVP_GCM_TLS_TAG_LEN;
+        }
+
+        ctx->aad[ctx->aadlen - 2] = (unsigned char)(record_len >> 8);
+        ctx->aad[ctx->aadlen - 1] = (unsigned char)(record_len & 0xff);
     }
 
     return RET_OSSL_OK;
