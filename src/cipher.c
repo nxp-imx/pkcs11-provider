@@ -594,6 +594,24 @@ static int p11prov_aes_update(void *ctx, unsigned char *out, size_t *outl,
     }
 
     *outl = out_size;
+
+    /* TLS 1.2 : Call final operation */
+    if (aesctx->aad_flag && aesctx->tls_aad_pad_sz) {
+        out_size = 0;
+        /* Rewind output buffer if needed */
+        if (!aesctx->operation
+            && aesctx->fixed_ivlen == EVP_GCM_TLS_FIXED_IV_LEN)
+            out = out - EVP_GCM_TLS_EXPLICIT_IV_LEN;
+
+        result = p11prov_aes_final(ctx, out + *outl, &out_size, 0);
+        if (result != RET_OSSL_OK) {
+            goto endsess;
+        }
+
+        /* Add final bytes to output length */
+        *outl += out_size;
+    }
+
     result = RET_OSSL_OK;
 
 endsess:
