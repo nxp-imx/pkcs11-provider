@@ -89,8 +89,24 @@ static void *p11prov_mac_newctx(void *provctx)
 static void p11prov_mac_freectx(void *ctx)
 {
     P11PROV_MAC_CTX *macctx = (P11PROV_MAC_CTX *)ctx;
+    CK_SLOT_ID slotid = 0;
+    P11PROV_SESSION *rwsession = NULL;
+    CK_OBJECT_HANDLE keyhandle = CK_INVALID_HANDLE;
 
     P11PROV_debug("mac freectx (ctx:%p)", ctx);
+
+    (void) p11prov_get_session(macctx->provctx, &slotid, NULL, NULL,
+        CK_UNAVAILABLE_INFORMATION, NULL, NULL, false, true,
+        &rwsession);
+    if (!rwsession)
+        return;
+
+    keyhandle = p11prov_obj_get_handle(macctx->key);
+    if (!keyhandle)
+        return;
+
+    p11prov_DestroyObject(macctx->provctx, p11prov_session_handle(rwsession), keyhandle);
+    p11prov_return_session(rwsession);
 
     p11prov_obj_free(macctx->key);
 
@@ -223,22 +239,23 @@ static int p11prov_hmac_set_ctx_params(void *ctx, const OSSL_PARAM params[])
 
     p = OSSL_PARAM_locate_const(params, OSSL_MAC_PARAM_KEY);
     if (p) {
-        const void *key = NULL;
+        const unsigned char *key = NULL;
         size_t key_len;
-        uint32_t *tag = NULL;
+        uint32_t tag = OBJ_HANDLE_MAGIC_NUM;
         CK_OBJECT_HANDLE handle = 0;
+        CK_OBJECT_HANDLE parent = 0;
 
-        ret = OSSL_PARAM_get_octet_string_ptr(p, &key, &key_len);
+        ret = OSSL_PARAM_get_octet_string_ptr(p, (const void**)&key, &key_len);
         if (ret != RET_OSSL_OK) {
             return ret;
         }
 
         /* Create Session and key from key material */
         p11prov_obj_free(macctx->key);
-        tag = (uint32_t *)key;
-        if (tag[0] == OBJ_HANDLE_MAGIC_NUM) {
-            handle = *(CK_OBJECT_HANDLE_PTR)(tag + 1);
-            P11PROV_debug("Object handle = %lx tag = 0x%x", handle, tag[0]);
+        if (!memcmp(key, &tag, sizeof(tag))) {
+            memcpy(&handle, key + sizeof(tag), sizeof(handle));
+            memcpy(&parent, key + sizeof(tag) + sizeof(handle), sizeof(parent));
+            P11PROV_debug("Object handle = %lx tag = 0x%x", handle, tag);
 
             /*
              * Slot ID is hardcoded to 0.
@@ -248,6 +265,7 @@ static int p11prov_hmac_set_ctx_params(void *ctx, const OSSL_PARAM params[])
             if (!macctx->key) {
                 return RET_OSSL_ERR;
             }
+            p11prov_ctx_key_node_add(macctx->provctx, parent, handle, "mac key");
         }
         else {
              ret = inner_mac_key(macctx, key, key_len, &macctx->key);
@@ -280,8 +298,9 @@ static int p11prov_hmac_init(void *ctx, const unsigned char *key, size_t keylen,
     CK_RV rv = CKR_OK;
     CK_OBJECT_HANDLE pkey_handle = CK_INVALID_HANDLE;
     CK_MECHANISM mech = { 0 };
-    uint32_t *tag = NULL;
+    uint32_t tag = OBJ_HANDLE_MAGIC_NUM;
     CK_OBJECT_HANDLE handle = 0;
+    CK_OBJECT_HANDLE parent = 0;
     CK_SLOT_ID slotid;
 
     P11PROV_debug("hmac init (ctx:%p, key:%p[%zu], params:%p)", ctx, key,
@@ -295,10 +314,10 @@ static int p11prov_hmac_init(void *ctx, const unsigned char *key, size_t keylen,
 
     if (key) {
         p11prov_obj_free(macctx->key);
-        tag = (uint32_t *)key;
-        if (tag[0] == OBJ_HANDLE_MAGIC_NUM) {
-             handle = *(CK_OBJECT_HANDLE_PTR)(tag + 1);
-             P11PROV_debug("Object handle = %lx tag = 0x%x", handle, tag[0]);
+        if (!memcmp(key, &tag, sizeof(tag))) {
+            memcpy(&handle, key + sizeof(tag), sizeof(handle));
+            memcpy(&parent, key + sizeof(tag) + sizeof(handle), sizeof(parent));
+            P11PROV_debug("Object handle = %lx tag = 0x%x", handle, tag);
 
             /*
              * Slot ID is hardcoded to 0.
@@ -308,6 +327,7 @@ static int p11prov_hmac_init(void *ctx, const unsigned char *key, size_t keylen,
              if (!macctx->key) {
                 return RET_OSSL_ERR;
              }
+             p11prov_ctx_key_node_add(macctx->provctx, parent, handle, "mac key");
         } else {
             rv = inner_mac_key(macctx, key, keylen, &macctx->key);
             if (rv != CKR_OK) {

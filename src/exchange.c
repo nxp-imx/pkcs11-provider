@@ -315,6 +315,8 @@ static int p11prov_ecdh_derive(void *ctx, unsigned char *secret,
         return RET_OSSL_ERR;
     }
 
+    p11prov_ctx_key_node_add(ecdhctx->provctx, handle, secret_handle, "ecdh secret");
+
     /*
      * FIXME: Checking based on library info, is just a workaround.
      * Need to change this logic in future.
@@ -324,6 +326,7 @@ static int p11prov_ecdh_derive(void *ctx, unsigned char *secret,
         P11PROV_debug("secret handle: %lu", secret_handle);
         memcpy(secret, &magic_number, sizeof(unsigned int));
         memcpy(secret + sizeof(unsigned int), &secret_handle, sizeof(secret_handle));
+        memcpy(secret + sizeof(unsigned int) + sizeof(secret_handle), &handle, sizeof(handle));
 
         P11PROV_debug("secret length: %lu out length: %lu", *psecretlen, outlen);
         *psecretlen = outlen;

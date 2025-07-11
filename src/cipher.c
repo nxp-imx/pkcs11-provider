@@ -204,10 +204,39 @@ static const OSSL_PARAM *p11prov_aes_gettable_params(void *provctx, int size,
 static void p11prov_aes_freectx(void *ctx)
 {
     struct p11prov_aes_ctx *aesctx = (struct p11prov_aes_ctx *)ctx;
+    CK_SLOT_ID slotid = 0;
+    P11PROV_SESSION *rwsession = NULL;
+    CK_OBJECT_HANDLE keyhandle = CK_INVALID_HANDLE;
 
     P11PROV_debug("Free context = %p", aesctx);
     if (aesctx == NULL)
         return;
+
+    (void) p11prov_get_session(aesctx->provctx, &slotid, NULL, NULL,
+        CK_UNAVAILABLE_INFORMATION, NULL, NULL, false, true,
+        &rwsession);
+    if (!rwsession)
+        return;
+
+    keyhandle = p11prov_obj_get_handle(aesctx->key);
+    if (keyhandle == CK_INVALID_HANDLE)
+        return;
+
+    P11PROV_KEY_NODE *node = p11prov_key_node_find(p11prov_ctx_key_node_get_root(aesctx->provctx), keyhandle);
+    if (p11prov_key_node_get_cleanup(p11prov_key_node_get_parent(node))) {
+        while (node) {
+            P11PROV_KEY_NODE *parent = p11prov_key_node_get_parent(node);
+            if (parent == p11prov_ctx_key_node_get_root(aesctx->provctx))
+                break;
+
+            node = parent;
+        }
+
+        p11prov_ctx_key_node_free(aesctx->provctx, p11prov_session_handle(rwsession), node);
+    }
+
+    p11prov_return_session(rwsession);
+    rwsession = NULL;
 
     p11prov_obj_free(aesctx->key);
     p11prov_return_session(aesctx->session);
@@ -330,7 +359,8 @@ static int p11prov_aes_encrypt_init(void *ctx,
     P11PROV_AES_CTX *aesctx = (P11PROV_AES_CTX *)ctx;
     CK_RV ret;
     CK_OBJECT_HANDLE handle = 0;
-    uint32_t *tag = NULL;
+    CK_OBJECT_HANDLE parent = 0;
+    uint32_t tag = OBJ_HANDLE_MAGIC_NUM;
     int result = RET_OSSL_ERR;
 
     ret = p11prov_ctx_status(aesctx->provctx);
@@ -352,10 +382,10 @@ static int p11prov_aes_encrypt_init(void *ctx,
     }
 
     if (key != NULL) {
-        tag = (uint32_t *)key;
-        if (tag[0] == OBJ_HANDLE_MAGIC_NUM) {
-            handle = *(CK_OBJECT_HANDLE_PTR)(tag + 1);
-            P11PROV_debug("Object handle = %lx tag = 0x%x", handle, tag[0]);
+        if (!memcmp(key, &tag, sizeof(tag))) {
+            memcpy(&handle, key + sizeof(tag), sizeof(handle));
+            memcpy(&parent, key + sizeof(tag) + sizeof(handle), sizeof(parent));
+            P11PROV_debug("Object handle = %lx tag = 0x%x", handle, tag);
             p11prov_obj_free(aesctx->key);
 
             /*
@@ -366,6 +396,7 @@ static int p11prov_aes_encrypt_init(void *ctx,
             if (!aesctx->key) {
                 return RET_OSSL_ERR;
             }
+            p11prov_ctx_key_node_add(aesctx->provctx, parent, handle, "aes key");
         } else {
             ret = inner_aes_pkcs11_key(aesctx, key, keylen, &aesctx->key);
              if (ret != CKR_OK) {
@@ -406,7 +437,8 @@ static int p11prov_aes_decrypt_init(void *ctx,
     P11PROV_AES_CTX *aesctx = (P11PROV_AES_CTX *)ctx;
     CK_RV ret;
     CK_OBJECT_HANDLE handle = 0;
-    uint32_t *tag = NULL;
+    CK_OBJECT_HANDLE parent = 0;
+    uint32_t tag = OBJ_HANDLE_MAGIC_NUM;
     int result = RET_OSSL_ERR;
 
     ret = p11prov_ctx_status(aesctx->provctx);
@@ -427,10 +459,10 @@ static int p11prov_aes_decrypt_init(void *ctx,
     }
 
     if (key != NULL) {
-        tag = (uint32_t *)key;
-        if (tag[0] == OBJ_HANDLE_MAGIC_NUM) {
-            handle = *(CK_OBJECT_HANDLE_PTR)(tag + 1);
-            P11PROV_debug("Object handle = %lx tag = 0x%x", handle, tag[0]);
+        if (!memcmp(key, &tag, sizeof(tag))) {
+            memcpy(&handle, key + sizeof(tag), sizeof(handle));
+            memcpy(&parent, key + sizeof(tag) + sizeof(handle), sizeof(parent));
+            P11PROV_debug("Object handle = %lx tag = 0x%x", handle, tag);
             p11prov_obj_free(aesctx->key);
 
             /*
@@ -441,6 +473,7 @@ static int p11prov_aes_decrypt_init(void *ctx,
             if (!aesctx->key) {
                return RET_OSSL_ERR;
             }
+            p11prov_ctx_key_node_add(aesctx->provctx, parent, handle, "aes key");
         } else {
             ret = inner_aes_pkcs11_key(aesctx, key, keylen, &aesctx->key);
              if (ret != CKR_OK) {

@@ -1017,6 +1017,9 @@ CK_RV p11prov_obj_from_handle(P11PROV_CTX *ctx, P11PROV_SESSION *session,
     }
 
     switch (obj->class) {
+    case CKO_SECRET_KEY:
+        break;
+
     case CKO_CERTIFICATE:
         ret = fetch_certificate(ctx, session, handle, obj);
         if (ret != CKR_OK) {
