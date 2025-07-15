@@ -1212,6 +1212,39 @@ static int p11prov_derive_master_secret(void *ctx, unsigned char *key,
     return RET_OSSL_OK;
 }
 
+static int p11prov_derive_extended_master_secret(void *ctx, unsigned char *key,
+                                                 size_t keylen)
+{
+    P11PROV_KDF_CTX *tlsprfctx = (P11PROV_KDF_CTX *)ctx;
+    CK_RV ret = CKR_OK;
+    uint32_t tag = OBJ_HANDLE_MAGIC_NUM;
+
+    CK_TLS12_EXTENDED_MASTER_KEY_DERIVE_PARAMS mechparams = { 0 };
+
+    mechparams.prfHashMechanism = tlsprfctx->hash_mech;
+    mechparams.pSessionHash =
+        tlsprfctx->data + TLS_MD_EXTENDED_MASTER_SECRET_CONST_SIZE;
+    mechparams.ulSessionHashLen =
+        tlsprfctx->datalen - TLS_MD_EXTENDED_MASTER_SECRET_CONST_SIZE;
+
+    CK_MECHANISM mech;
+    mech.mechanism = CKM_TLS12_EXTENDED_MASTER_KEY_DERIVE_DH;
+    mech.pParameter = &mechparams;
+    mech.ulParameterLen = sizeof(mechparams);
+
+    CK_OBJECT_HANDLE dkey_handle = CK_INVALID_HANDLE;
+    ret = inner_derive_master_secret(tlsprfctx->provctx, tlsprfctx->key,
+                                     &tlsprfctx->session, &mech,
+                                     SSL3_MASTER_SECRET_SIZE, &dkey_handle);
+    if (ret != CKR_OK) return RET_OSSL_ERR;
+
+    memcpy(key, &tag, sizeof(unsigned int));
+    memcpy(key + sizeof(unsigned int), &dkey_handle, sizeof(dkey_handle));
+    P11PROV_debug("Returning dkey handle: %lx to OpenSSL", dkey_handle);
+
+    return RET_OSSL_OK;
+}
+
 static int p11prov_derive_key_expansion(void *ctx, unsigned char *key,
                                         size_t keylen)
 {
@@ -1488,6 +1521,10 @@ static int p11prov_tls1_prf_kdf_derive(void *ctx, unsigned char *key,
     if (!CRYPTO_memcmp(hkdfctx->data, TLS_MD_MASTER_SECRET_CONST,
                        TLS_MD_MASTER_SECRET_CONST_SIZE)) {
         return p11prov_derive_master_secret(ctx, key, keylen);
+    } else if (!CRYPTO_memcmp(hkdfctx->data,
+                              TLS_MD_EXTENDED_MASTER_SECRET_CONST,
+                              TLS_MD_EXTENDED_MASTER_SECRET_CONST_SIZE)) {
+        return p11prov_derive_extended_master_secret(ctx, key, keylen);
     } else if (!CRYPTO_memcmp(hkdfctx->data, TLS_MD_KEY_EXPANSION_CONST,
                               TLS_MD_KEY_EXPANSION_CONST_SIZE)) {
         return p11prov_derive_key_expansion(ctx, key, keylen);
