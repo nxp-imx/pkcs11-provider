@@ -7,6 +7,7 @@
 #define _CIPHER_H
 
 #define MODE_gcm 0x6
+#define MODE_poly1305 0x0
 #define MODE_modes_mask 0x00FF
 #define MODE_flag_aead 0x0001
 #define MODE_flag_custom_iv 0x0002
@@ -57,4 +58,5 @@ const OSSL_DISPATCH p11prov_##cipher##size##mode##_functions[] = { \
 
 extern const OSSL_DISPATCH p11prov_aes256gcm_functions[];
 extern const OSSL_DISPATCH p11prov_aes128gcm_functions[];
+extern const OSSL_DISPATCH p11prov_aes256poly1305_functions[];
 #endif /* _CIPHER_H */

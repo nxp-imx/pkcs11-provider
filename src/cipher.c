@@ -175,6 +175,8 @@ static int p11prov_aes_get_params(OSSL_PARAM params[], int size, int mode,
     size_t keysize = size;
 
     switch (mode & MODE_modes_mask) {
+    case MODE_poly1305:
+        break;
     case MODE_gcm:
         ciph_mode = EVP_CIPH_GCM_MODE;
         break;
@@ -294,17 +296,30 @@ static int p11prov_enc_dec_init(P11PROV_AES_CTX *aesctx)
     CK_SESSION_HANDLE sess;
     CK_SLOT_ID slotid;
     CK_OBJECT_HANDLE handle;
+    CK_GCM_PARAMS gcm_params = { 0 };
+    CK_SALSA20_CHACHA20_POLY1305_PARAMS chacha_params = { 0 };
 
-    CK_GCM_PARAMS gcm_params = { .pIv = aesctx->iv,
-                                 .ulIvLen = aesctx->fixed_ivlen,
-                                 .pAAD = aesctx->aad,
-                                 .ulAADLen = aesctx->aadlen,
-                                 .ulTagBits = aesctx->taglen * 8 };
+    if (aesctx->mech.mechanism == CKM_AES_GCM) {
+        gcm_params.pIv = aesctx->iv;
+        gcm_params.ulIvLen = aesctx->fixed_ivlen;
+        gcm_params.pAAD = aesctx->aad;
+        gcm_params.ulAADLen = aesctx->aadlen;
+        gcm_params.ulTagBits = aesctx->taglen * 8;
 
-    /* Always use full IV when doing decryption */
-    if (!aesctx->operation) gcm_params.ulIvLen = aesctx->ivlen;
-    aesctx->mech.pParameter = &gcm_params;
-    aesctx->mech.ulParameterLen = sizeof(gcm_params);
+        /* Always use full IV when doing decryption */
+        if (!aesctx->operation) gcm_params.ulIvLen = aesctx->ivlen;
+
+        aesctx->mech.pParameter = &gcm_params;
+        aesctx->mech.ulParameterLen = sizeof(gcm_params);
+    } else if (aesctx->mech.mechanism == CKM_CHACHA20_POLY1305) {
+        chacha_params.pNonce = aesctx->iv;
+        chacha_params.ulNonceLen = aesctx->fixed_ivlen;
+        chacha_params.pAAD = aesctx->aad;
+        chacha_params.ulAADLen = aesctx->aadlen;
+
+        aesctx->mech.pParameter = &chacha_params;
+        aesctx->mech.ulParameterLen = sizeof(chacha_params);
+    }
 
     handle = p11prov_obj_get_handle(aesctx->key);
     if (handle == CK_INVALID_HANDLE) {
@@ -927,3 +942,4 @@ static const OSSL_PARAM *p11prov_aes_settable_ctx_params(void *ctx, void *provct
 }
 DISPATCH_TABLE_CIPHER_FN(aes, 256, gcm, CKM_AES_GCM);
 DISPATCH_TABLE_CIPHER_FN(aes, 128, gcm, CKM_AES_GCM);
+DISPATCH_TABLE_CIPHER_FN(aes, 256, poly1305, CKM_CHACHA20_POLY1305);

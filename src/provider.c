@@ -859,8 +859,7 @@ static CK_RV alg_set_op(OSSL_ALGORITHM **op, int idx, OSSL_ALGORITHM *alg)
         CKM_ECDSA_SHA384, CKM_ECDSA_SHA512, CKM_ECDSA_SHA3_224, \
         CKM_ECDSA_SHA3_256, CKM_ECDSA_SHA3_384, CKM_ECDSA_SHA3_512
 
-#define CIPHER_MECHS \
-    CKM_AES_GCM
+#define CIPHER_MECHS CKM_AES_GCM, CKM_CHACHA20_POLY1305
 
 #define HMAC(hash) CKM_##hash##_HMAC, CKM_##hash##_HMAC_GENERAL
 #define HMAC_MECHS \
@@ -1097,10 +1096,14 @@ static CK_RV operations_init(P11PROV_CTX *ctx)
                              p11prov_eddsa_signature_functions);
                 UNCHECK_MECHS(CKM_EC_EDWARDS_KEY_PAIR_GEN, CKM_EDDSA);
                 break;
-	        case CKM_AES_GCM:
+            case CKM_AES_GCM:
                 ADD_CIPHER_ALGO(AES_256_GCM, aes256gcm, cipher);
                 ADD_CIPHER_ALGO(AES_128_GCM, aes128gcm, cipher);
                 UNCHECK_MECHS(CKM_AES_GCM);
+                break;
+            case CKM_CHACHA20_POLY1305:
+                ADD_CIPHER_ALGO(CHACHA20_POLY1305, aes256poly1305, cipher);
+                UNCHECK_MECHS(CKM_CHACHA20_POLY1305);
                 break;
             case CKM_SHA_1_HMAC:
             case CKM_SHA224_HMAC:
@@ -1269,6 +1272,8 @@ static const OSSL_ALGORITHM p11prov_sym_cipher[] = {
       p11prov_aes256gcm_functions, P11PROV_DESCS_AES_256_GCM },
     { P11PROV_NAMES_AES_128_GCM, P11PROV_DEFAULT_PROPERTIES,
       p11prov_aes128gcm_functions, P11PROV_DESCS_AES_128_GCM },
+    { P11PROV_NAMES_CHACHA20_POLY1305, P11PROV_DEFAULT_PROPERTIES,
+      p11prov_aes256poly1305_functions, P11PROV_DESCS_CHACHA20_POLY1305 },
     { NULL, NULL, NULL, NULL },
 };
 

@@ -246,6 +246,7 @@ static void p11prov_create_data_template(CK_ATTRIBUTE *key_template, size_t *tem
 #define TLS13_LABEL_S_AP_TRAFFIC "s ap traffic"
 #define SHA256_KEY_SIZE 32
 #define SHA384_KEY_SIZE 48
+#define SHA512_KEY_SIZE 64
 
 static int inner_derive_key(P11PROV_CTX *ctx, P11PROV_OBJ *key,
                             P11PROV_SESSION **session, CK_MECHANISM *mechanism,
@@ -254,7 +255,10 @@ static int inner_derive_key(P11PROV_CTX *ctx, P11PROV_OBJ *key,
     CK_OBJECT_CLASS class = CKO_SECRET_KEY;
     CK_BBOOL include_sign = CK_FALSE;
     CK_ULONG key_size = keylen;
-    CK_MECHANISM_TYPE derived_key_allowed_mech = { CKM_HKDF_DERIVE };
+    CK_MECHANISM_TYPE derived_key_allowed_mech = CKM_HKDF_DERIVE;
+    CK_MECHANISM_TYPE all_aead_mech[] = { CKM_AES_GCM, CKM_CHACHA20_POLY1305 };
+    CK_MECHANISM_TYPE_PTR allowed_mech = NULL;
+    CK_ULONG allowed_mech_len = 0;
     CK_KEY_TYPE key_type;
     CK_BBOOL derive = CK_TRUE;
     CK_OBJECT_HANDLE pkey_handle;
@@ -271,14 +275,12 @@ static int inner_derive_key(P11PROV_CTX *ctx, P11PROV_OBJ *key,
     CKATTR_TEMP_ASSIGN(key_template[0], CKA_TOKEN, &true_val, sizeof(true_val), key_template_size);
     CKATTR_TEMP_ASSIGN(key_template[1], CKA_VALUE_LEN, &key_size, sizeof(key_size), key_template_size);
 
-    if (!strncmp((const char *)info.libraryDescription, SMW_LIBRARY_DESCRIPTION,
-                 strlen(SMW_LIBRARY_DESCRIPTION))) {
-        CKATTR_TEMP_ASSIGN(key_template[2], CKA_ALLOWED_MECHANISMS, &derived_key_allowed_mech,
-                           sizeof(derived_key_allowed_mech), key_template_size);
-    }
+    allowed_mech = &derived_key_allowed_mech;
+    allowed_mech_len = sizeof(derived_key_allowed_mech);
     if (!strncmp((const char *)label, TLS13_HS_KEY_LABEL, strlen(TLS13_HS_KEY_LABEL))) {
        key_type = CKK_AES;
-       derived_key_allowed_mech = CKM_AES_GCM;
+       allowed_mech = all_aead_mech;
+       allowed_mech_len = sizeof(all_aead_mech);
        derive = CK_FALSE;
     } else if (!strncmp((const char *)label, TLS13_HS_FINISHED_LABEL, strlen(TLS13_HS_FINISHED_LABEL))) {
        if (key_size == SHA256_KEY_SIZE) {
@@ -295,6 +297,12 @@ static int inner_derive_key(P11PROV_CTX *ctx, P11PROV_OBJ *key,
         return CKR_OK;
     } else {
         key_type = CKK_GENERIC_SECRET;
+    }
+
+    if (!strncmp((const char *)info.libraryDescription, SMW_LIBRARY_DESCRIPTION,
+                 strlen(SMW_LIBRARY_DESCRIPTION))) {
+        CKATTR_TEMP_ASSIGN(key_template[2], CKA_ALLOWED_MECHANISMS,
+                           allowed_mech, allowed_mech_len, key_template_size);
     }
 
     if (strncmp((const char *)label, TLS13_HS_IV_LABEL, strlen(TLS13_HS_IV_LABEL))) {
