@@ -242,7 +242,6 @@ static void p11prov_create_data_template(CK_ATTRIBUTE *key_template, size_t *tem
 #define TLS13_HS_IV_LABEL "iv"
 #define TLS13_HS_FINISHED_LABEL "finished"
 #define TLS13_LABEL_EXP_MASTER "exp master"
-#define TLS13_LABEL_RES_MASTER "res master"
 #define TLS13_LABEL_C_AP_TRAFFIC "c ap traffic"
 #define TLS13_LABEL_S_AP_TRAFFIC "s ap traffic"
 #define SHA256_KEY_SIZE 32
@@ -289,13 +288,13 @@ static int inner_derive_key(P11PROV_CTX *ctx, P11PROV_OBJ *key,
            key_type = CKK_SHA384_HMAC;
            derived_key_allowed_mech = CKM_SHA384_HMAC;
         }
-       include_sign = CK_TRUE;
-    } else if (!strncmp((const char *)label, TLS13_LABEL_EXP_MASTER, strlen(TLS13_LABEL_EXP_MASTER)) ||
-               !strncmp((const char *)label, TLS13_LABEL_RES_MASTER, strlen(TLS13_LABEL_RES_MASTER))) {
-        /* Don't derive these, openssl requests but never frees them */
+        include_sign = CK_TRUE;
+    } else if (!strncmp((const char *)label, TLS13_LABEL_EXP_MASTER,
+                        strlen(TLS13_LABEL_EXP_MASTER))) {
+        /* Don't derive it, openssl requests but never free it */
         return CKR_OK;
     } else {
-       key_type = CKK_GENERIC_SECRET;
+        key_type = CKK_GENERIC_SECRET;
     }
 
     if (strncmp((const char *)label, TLS13_HS_IV_LABEL, strlen(TLS13_HS_IV_LABEL))) {
