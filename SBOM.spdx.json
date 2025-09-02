@@ -1,0 +1,69 @@
+{
+  "SPDXID": "SPDXRef-DOCUMENT",
+  "spdxVersion": "SPDX-2.3",
+  "creationInfo": {
+    "created": "2025-08-24T08:18:27Z",
+    "creators": [
+      "Organization: NXP"
+    ],
+    "licenseListVersion": "3.20"
+  },
+  "name": "pkcs11-provider-LF_6.12.34_2.1.0",
+  "dataLicense": "CC0-1.0",
+  "documentNamespace": "https://nxp.com/spdx/f5980f68-0173-4812-b08c-23737fc4e1bc",
+  "packages": [
+    {
+      "SPDXID": "SPDXRef-package-f5980f68-0173-4812-b08c-23737fc4e1bc",
+      "name": "pkcs11-provider",
+      "versionInfo": "LF_6.12.34_2.1.0",
+      "licenseConcluded": "(Apache-2.0)",
+      "licenseDeclared": "(Apache-2.0)",
+      "downloadLocation": "https://github.com/nxp-imx/pkcs11-provider.git -b lf-6.12.34-2.1.0",
+      "originator": "Organization: NXP",
+      "supplier": "NOASSERTION",
+      "externalRefs": [],
+      "filesAnalyzed": false
+    },
+    {
+      "SPDXID": "SPDXRef-package-c5407ae1-a631-4e63-a6c4-d3a073898642",
+      "name": "pkcs11-provider",
+      "versionInfo": "1.0",
+      "licenseConcluded": "Apache-2.0",
+      "licenseDeclared": "Apache-2.0",
+      "homepage": "https://github.com/latchset/pkcs11-provider",
+      "downloadLocation": "https://github.com/latchset/pkcs11-provider/releases/tag/v1.0",
+      "originator": "Organization: latchset",
+      "supplier": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "SECURITY",
+          "referenceLocator": "cpe:2.3:a:latchset:pkcs11-provider:1.0:*:*:*:*:*:*:*",
+          "referenceType": "cpe23Type"
+        },
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceLocator": "pkg:github/latchset/pkcs11-provider@v1.0",
+          "referenceType": "purl"
+        },
+        {
+          "referenceCategory": "OTHER",
+          "referenceLocator": "e6bc5faa-89cb-480e-be8c-56c63f97234c",
+          "referenceType": "BlackDuck-ComponentOrigin"
+        }
+      ],
+      "filesAnalyzed": false
+    }
+  ],
+  "relationships": [
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relationshipType": "DESCRIBES",
+      "relatedSpdxElement": "SPDXRef-package-f5980f68-0173-4812-b08c-23737fc4e1bc"
+    },
+    {
+      "spdxElementId": "SPDXRef-package-f5980f68-0173-4812-b08c-23737fc4e1bc",
+      "relationshipType": "DYNAMIC_LINK",
+      "relatedSpdxElement": "SPDXRef-package-c5407ae1-a631-4e63-a6c4-d3a073898642"
+    }
+  ]
+}
