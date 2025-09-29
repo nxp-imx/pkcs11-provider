@@ -259,7 +259,7 @@ static int inner_derive_key(P11PROV_CTX *ctx, P11PROV_OBJ *key,
     CK_MECHANISM_TYPE all_aead_mech[] = { CKM_AES_GCM, CKM_CHACHA20_POLY1305 };
     CK_MECHANISM_TYPE_PTR allowed_mech = NULL;
     CK_ULONG allowed_mech_len = 0;
-    CK_KEY_TYPE key_type;
+    CK_KEY_TYPE key_type = CKK_GENERIC_SECRET;
     CK_BBOOL derive = CK_TRUE;
     CK_OBJECT_HANDLE pkey_handle;
     CK_SLOT_ID slotid;
@@ -495,7 +495,7 @@ static int p11prov_hkdf_derive(void *ctx, unsigned char *key, size_t keylen,
         .ulParameterLen = sizeof(ck_params),
     };
 
-    CK_OBJECT_HANDLE dkey_handle[2];
+    CK_OBJECT_HANDLE dkey_handle[2] = { 0 };
     CK_RV ret;
 
     P11PROV_debug("hkdf derive (ctx:%p, key:%p[%zu], params:%p)", ctx, key,

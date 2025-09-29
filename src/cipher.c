@@ -105,10 +105,13 @@ static void *p11prov_aes_newctx(void *provctx, int size, CK_ULONG mechanism)
 
     aesctx->iv = OPENSSL_zalloc(aesctx->ivlen);
     if (!aesctx->iv) {
+        OPENSSL_free(aesctx);
         return NULL;
     }
     aesctx->tag = OPENSSL_zalloc(aesctx->taglen);
     if (!aesctx->tag) {
+        OPENSSL_free(aesctx->iv);
+        OPENSSL_free(aesctx);
         return NULL;
     }
     /* Note:- AAD will be allocated later, based on its actual size */
@@ -873,8 +876,7 @@ static int p11prov_aes_set_ctx_params(void *vctx, const OSSL_PARAM params[])
             ERR_raise(ERR_LIB_PROV, PROV_R_INVALID_IV_LENGTH);
             return RET_OSSL_ERR;
         }
-
-        if (p->data_size > 0) {
+        else {
             memcpy(ctx->iv, p->data, p->data_size);
             ctx->fixed_ivlen = p->data_size;
             ctx->iv_flag = true;

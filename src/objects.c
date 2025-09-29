@@ -2010,6 +2010,7 @@ static int ossl_param_construct_bn(P11PROV_CTX *provctx, OSSL_PARAM *param,
     }
 
     if (BN_bn2nativepad(val, buf, bsize) < 0) {
+        OPENSSL_free(buf);
         return 0;
     }
 
