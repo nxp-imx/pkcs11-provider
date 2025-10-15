@@ -329,18 +329,23 @@ static int inner_derive_key(P11PROV_CTX *ctx, P11PROV_OBJ *key,
     ret = p11prov_derive_key(ctx, slotid, mechanism, pkey_handle,
                              key_template, key_template_size, session, dkey_handle);
 
-    p11prov_ctx_key_node_add(ctx, pkey_handle, dkey_handle[0], strndup((const char*)label, labellen));
+    if (ret == CKR_OK) {
+        p11prov_ctx_key_node_add(ctx, pkey_handle, dkey_handle[0],
+                                 strndup((const char *)label, labellen));
 
-    P11PROV_debug("inner_derive_key exit with base key handle = %lx derived key handle = %lx",
-                   pkey_handle, *dkey_handle);
-    dkey_handle[1] = pkey_handle;
+        P11PROV_debug("inner_derive_key exit with base key handle = %lx "
+                      "derived key handle = %lx",
+                      pkey_handle, *dkey_handle);
+        dkey_handle[1] = pkey_handle;
+    }
     return ret;
 }
 
 static int inner_derive_master_secret(P11PROV_CTX *ctx, P11PROV_OBJ *key,
                                       P11PROV_SESSION **session,
                                       CK_MECHANISM *mechanism, size_t keylen,
-                                      CK_OBJECT_HANDLE *dkey_handle)
+                                      CK_OBJECT_HANDLE *dkey_handle,
+                                      uint8_t *label, size_t labellen)
 {
     CK_OBJECT_CLASS class = CKO_SECRET_KEY;
     CK_BBOOL val_false = CK_FALSE;
@@ -375,8 +380,23 @@ static int inner_derive_master_secret(P11PROV_CTX *ctx, P11PROV_OBJ *key,
         return ret;
     }
 
-    return p11prov_derive_key(ctx, slotid, mechanism, pkey_handle, key_template,
-                              8, session, dkey_handle);
+    ret = p11prov_derive_key(ctx, slotid, mechanism, pkey_handle, key_template,
+                             8, session, dkey_handle);
+    if (ret == CKR_OK) {
+        P11PROV_KEY_NODE *node =
+            p11prov_ctx_key_node_add(ctx, pkey_handle, dkey_handle[0],
+                                     strndup((const char *)label, labellen));
+
+        P11PROV_debug(
+            "inner_derive_master_secret exit with base key handle = %lx "
+            "derived key handle = %lx",
+            pkey_handle, *dkey_handle);
+
+        p11prov_key_node_set_cleanup(node, true);
+        dkey_handle[1] = pkey_handle;
+    }
+
+    return ret;
 }
 
 static int inner_derive_key_expansion(P11PROV_CTX *ctx, P11PROV_OBJ *key,
@@ -1238,14 +1258,17 @@ static int p11prov_derive_master_secret(void *ctx, unsigned char *key,
     mech.pParameter = &mechparams;
     mech.ulParameterLen = sizeof(mechparams);
 
-    CK_OBJECT_HANDLE dkey_handle = CK_INVALID_HANDLE;
+    CK_OBJECT_HANDLE dkey_handle[2] = { CK_INVALID_HANDLE };
     ret = inner_derive_master_secret(tlsprfctx->provctx, tlsprfctx->key,
                                      &tlsprfctx->session, &mech,
-                                     SSL3_MASTER_SECRET_SIZE, &dkey_handle);
+                                     SSL3_MASTER_SECRET_SIZE, dkey_handle,
+                                     tlsprfctx->label, tlsprfctx->labellen);
     if (ret != CKR_OK) return RET_OSSL_ERR;
 
     memcpy(key, &tag, sizeof(unsigned int));
     memcpy(key + sizeof(unsigned int), &dkey_handle, sizeof(dkey_handle));
+    memcpy(key + sizeof(unsigned int) + sizeof(dkey_handle[0]), &dkey_handle[1],
+           sizeof(dkey_handle[1]));
     P11PROV_debug("Returning dkey handle: %lx to OpenSSL", dkey_handle);
 
     return RET_OSSL_OK;
@@ -1271,14 +1294,17 @@ static int p11prov_derive_extended_master_secret(void *ctx, unsigned char *key,
     mech.pParameter = &mechparams;
     mech.ulParameterLen = sizeof(mechparams);
 
-    CK_OBJECT_HANDLE dkey_handle = CK_INVALID_HANDLE;
+    CK_OBJECT_HANDLE dkey_handle[2] = { CK_INVALID_HANDLE };
     ret = inner_derive_master_secret(tlsprfctx->provctx, tlsprfctx->key,
                                      &tlsprfctx->session, &mech,
-                                     SSL3_MASTER_SECRET_SIZE, &dkey_handle);
+                                     SSL3_MASTER_SECRET_SIZE, dkey_handle,
+                                     tlsprfctx->label, tlsprfctx->labellen);
     if (ret != CKR_OK) return RET_OSSL_ERR;
 
     memcpy(key, &tag, sizeof(unsigned int));
     memcpy(key + sizeof(unsigned int), &dkey_handle, sizeof(dkey_handle));
+    memcpy(key + sizeof(unsigned int) + sizeof(dkey_handle[0]), &dkey_handle[1],
+           sizeof(dkey_handle[1]));
     P11PROV_debug("Returning dkey handle: %lx to OpenSSL", dkey_handle);
 
     return RET_OSSL_OK;
@@ -1308,8 +1334,17 @@ static int p11prov_derive_key_expansion(void *ctx, unsigned char *key,
     CK_INFO info = {};
     bool opaque_key = false;
     uint32_t tag = OBJ_HANDLE_MAGIC_NUM;
+    uint8_t *label = tlsprfctx->label;
+    size_t labellen = tlsprfctx->labellen;
 
     info = p11prov_ctx_get_ck_info(tlsprfctx->provctx);
+
+    CK_OBJECT_HANDLE pkey_handle = p11prov_obj_get_handle(tlsprfctx->key);
+    if (pkey_handle == CK_INVALID_HANDLE) {
+        ret = CKR_KEY_HANDLE_INVALID;
+        P11PROV_raise(ctx, ret, "Invalid key handle");
+        return ret;
+    }
 
     /*
      * Try to guess the lengths of keys/IVs from the length of the requested
@@ -1389,6 +1424,13 @@ static int p11prov_derive_key_expansion(void *ctx, unsigned char *key,
                     mackey + sizeof(unsigned int),
                     &mechparams.pReturnedKeyMaterial->hClientMacSecret,
                     sizeof(mechparams.pReturnedKeyMaterial->hClientMacSecret));
+                memcpy(mackey + sizeof(unsigned int) + sizeof(CK_OBJECT_HANDLE),
+                       &pkey_handle, sizeof(pkey_handle));
+
+                p11prov_ctx_key_node_add(
+                    tlsprfctx->provctx, pkey_handle,
+                    mechparams.pReturnedKeyMaterial->hClientMacSecret,
+                    strndup((const char *)label, labellen));
                 P11PROV_debug(
                     "Returning key handle: %lx to OpenSSL",
                     mechparams.pReturnedKeyMaterial->hClientMacSecret);
@@ -1409,6 +1451,13 @@ static int p11prov_derive_key_expansion(void *ctx, unsigned char *key,
                     mackey + sizeof(unsigned int),
                     &mechparams.pReturnedKeyMaterial->hServerMacSecret,
                     sizeof(mechparams.pReturnedKeyMaterial->hServerMacSecret));
+                memcpy(mackey + sizeof(unsigned int) + sizeof(CK_OBJECT_HANDLE),
+                       &pkey_handle, sizeof(pkey_handle));
+
+                p11prov_ctx_key_node_add(
+                    tlsprfctx->provctx, pkey_handle,
+                    mechparams.pReturnedKeyMaterial->hServerMacSecret,
+                    strndup((const char *)label, labellen));
                 P11PROV_debug(
                     "Returning key handle: %lx to OpenSSL",
                     mechparams.pReturnedKeyMaterial->hServerMacSecret);
@@ -1429,6 +1478,13 @@ static int p11prov_derive_key_expansion(void *ctx, unsigned char *key,
             memcpy(tlskey + sizeof(unsigned int),
                    &mechparams.pReturnedKeyMaterial->hClientKey,
                    sizeof(mechparams.pReturnedKeyMaterial->hClientKey));
+            memcpy(tlskey + sizeof(unsigned int) + sizeof(CK_OBJECT_HANDLE),
+                   &pkey_handle, sizeof(pkey_handle));
+
+            p11prov_ctx_key_node_add(
+                tlsprfctx->provctx, pkey_handle,
+                mechparams.pReturnedKeyMaterial->hClientKey,
+                strndup((const char *)label, labellen));
             P11PROV_debug("Returning key handle: %lx to OpenSSL",
                           mechparams.pReturnedKeyMaterial->hClientKey);
         } else {
@@ -1446,6 +1502,13 @@ static int p11prov_derive_key_expansion(void *ctx, unsigned char *key,
             memcpy(tlskey + sizeof(unsigned int),
                    &mechparams.pReturnedKeyMaterial->hServerKey,
                    sizeof(mechparams.pReturnedKeyMaterial->hServerKey));
+            memcpy(tlskey + sizeof(unsigned int) + sizeof(CK_OBJECT_HANDLE),
+                   &pkey_handle, sizeof(pkey_handle));
+
+            p11prov_ctx_key_node_add(
+                tlsprfctx->provctx, pkey_handle,
+                mechparams.pReturnedKeyMaterial->hServerKey,
+                strndup((const char *)label, labellen));
             P11PROV_debug("Returning key handle: %lx to OpenSSL",
                           mechparams.pReturnedKeyMaterial->hServerKey);
         } else {

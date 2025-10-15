@@ -523,10 +523,9 @@ static int p11prov_common_gen(struct key_generator *ctx,
      * This operation takes a reference so we can safely free pub_key */
     p11prov_obj_set_associated(priv_key, pub_key);
 
-    if (ctx->tls_version == TLS1_3_VERSION) {
-        p11prov_ctx_key_node_add(ctx->provctx, CK_INVALID_HANDLE, privkey, "ecdh key");
-        p11prov_ctx_key_node_add(ctx->provctx, privkey, pubkey, "ecdh key public");
-    }
+    p11prov_ctx_key_node_add(ctx->provctx, CK_INVALID_HANDLE, privkey,
+                             "ecdh key");
+    p11prov_ctx_key_node_add(ctx->provctx, privkey, pubkey, "ecdh key public");
 
 done:
     if (ret != CKR_OK) {
