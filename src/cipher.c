@@ -6,7 +6,6 @@
 #include "provider.h"
 #include "cipher.h"
 #include <string.h>
-#include "openssl/prov_ssl.h"
 
 #define IV_SIZE 12
 #define TAG_SIZE 16
@@ -44,7 +43,7 @@ typedef struct p11prov_aes_ctx {
 
     P11PROV_SESSION *session;
 
-    CK_MECHANISM mech;
+    CK_MECHANISM_TYPE mech;
 
     P11PROV_OBJ *key;
     size_t keylen;
@@ -80,10 +79,13 @@ DISPATCH_CIPHER_FN(aes, set_ctx_params);
 DISPATCH_CIPHER_FN(aes, gettable_ctx_params);
 DISPATCH_CIPHER_FN(aes, settable_ctx_params);
 
-static void *p11prov_aes_newctx(void *provctx, int size, CK_ULONG mechanism)
+static void *p11prov_aes_newctx(void *provctx, int size, CK_MECHANISM_TYPE mechanism)
 {
     P11PROV_CTX *ctx = (P11PROV_CTX *)provctx;
     P11PROV_AES_CTX *aesctx;
+
+    if (size <= 0)
+        return NULL;
 
     aesctx = OPENSSL_zalloc(sizeof(P11PROV_AES_CTX));
     if (aesctx == NULL) {
@@ -93,10 +95,10 @@ static void *p11prov_aes_newctx(void *provctx, int size, CK_ULONG mechanism)
                    size, aesctx, mechanism);
 
     aesctx->provctx = ctx;
-    aesctx->mech.mechanism = mechanism;
+    aesctx->mech = mechanism;
 
      /* Saving key length in bytes */
-    aesctx->keylen = size / 8;
+    aesctx->keylen = (size_t)(size / 8);
     aesctx->ivlen = IV_SIZE;
     aesctx->fixed_ivlen = 0;
     aesctx->taglen = TAG_SIZE;
@@ -120,12 +122,14 @@ static void *p11prov_aes_newctx(void *provctx, int size, CK_ULONG mechanism)
 }
 
 static int p11prov_cipher_get_params(OSSL_PARAM params[], int kbits,
-                                     int flags, CK_ULONG mechanism)
+                                     int flags, int mode)
 {
     OSSL_PARAM *p;
 
+    if (kbits <= 0)
+        return RET_OSSL_ERR;
+
     if ((p = OSSL_PARAM_locate(params, OSSL_CIPHER_PARAM_MODE)) != NULL) {
-        int mode = mechanism;
         if (!OSSL_PARAM_set_int(p, mode)) {
             ERR_raise(ERR_LIB_PROV, PROV_R_FAILED_TO_SET_PARAMETER);
             return RET_OSSL_ERR;
@@ -162,7 +166,7 @@ static int p11prov_cipher_get_params(OSSL_PARAM params[], int kbits,
     }
 
     if ((p = OSSL_PARAM_locate(params, OSSL_CIPHER_PARAM_KEYLEN)) != NULL) {
-        if (!OSSL_PARAM_set_size_t(p, kbits / 8)) {
+        if (!OSSL_PARAM_set_size_t(p, (size_t)(kbits / 8))) {
             ERR_raise(ERR_LIB_PROV, PROV_R_FAILED_TO_SET_PARAMETER);
             return RET_OSSL_ERR;
         }
@@ -173,12 +177,14 @@ static int p11prov_cipher_get_params(OSSL_PARAM params[], int kbits,
 static int p11prov_aes_get_params(OSSL_PARAM params[], int size, int mode,
                                   CK_ULONG mechanism)
 {
+    (void)mechanism;
+
     int ciph_mode = 0;
     int flags = (MODE_flag_aead | MODE_flag_custom_iv);
-    size_t keysize = size;
 
     switch (mode & MODE_modes_mask) {
     case MODE_poly1305:
+        ciph_mode = EVP_CIPH_STREAM_CIPHER;
         break;
     case MODE_gcm:
         ciph_mode = EVP_CIPH_GCM_MODE;
@@ -188,7 +194,7 @@ static int p11prov_aes_get_params(OSSL_PARAM params[], int size, int mode,
         return RET_OSSL_ERR;
     }
 
-    return p11prov_cipher_get_params(params, keysize, flags,
+    return p11prov_cipher_get_params(params, size, flags,
                                      ciph_mode);
 };
 
@@ -267,7 +273,7 @@ static CK_RV inner_aes_pkcs11_key(P11PROV_AES_CTX *aesctx, const unsigned char *
 
     if (aesctx->session == NULL) {
         ret = p11prov_get_session(aesctx->provctx, &slotid, NULL, NULL,
-                                  aesctx->mech.mechanism, NULL, NULL, false, false,
+                                  aesctx->mech, NULL, NULL, false, false,
                                   &aesctx->session);
         if (ret != CKR_OK) {
             P11PROV_raise(aesctx->provctx, ret,
@@ -301,8 +307,9 @@ static int p11prov_enc_dec_init(P11PROV_AES_CTX *aesctx)
     CK_OBJECT_HANDLE handle;
     CK_GCM_PARAMS gcm_params = { 0 };
     CK_SALSA20_CHACHA20_POLY1305_PARAMS chacha_params = { 0 };
+    CK_MECHANISM mech = { 0 };
 
-    if (aesctx->mech.mechanism == CKM_AES_GCM) {
+    if (aesctx->mech == CKM_AES_GCM) {
         gcm_params.pIv = aesctx->iv;
         gcm_params.ulIvLen = aesctx->fixed_ivlen;
         gcm_params.pAAD = aesctx->aad;
@@ -312,16 +319,16 @@ static int p11prov_enc_dec_init(P11PROV_AES_CTX *aesctx)
         /* Always use full IV when doing decryption */
         if (!aesctx->operation) gcm_params.ulIvLen = aesctx->ivlen;
 
-        aesctx->mech.pParameter = &gcm_params;
-        aesctx->mech.ulParameterLen = sizeof(gcm_params);
-    } else if (aesctx->mech.mechanism == CKM_CHACHA20_POLY1305) {
+        mech.pParameter = &gcm_params;
+        mech.ulParameterLen = sizeof(gcm_params);
+    } else if (aesctx->mech == CKM_CHACHA20_POLY1305) {
         chacha_params.pNonce = aesctx->iv;
         chacha_params.ulNonceLen = aesctx->fixed_ivlen;
         chacha_params.pAAD = aesctx->aad;
         chacha_params.ulAADLen = aesctx->aadlen;
 
-        aesctx->mech.pParameter = &chacha_params;
-        aesctx->mech.ulParameterLen = sizeof(chacha_params);
+        mech.pParameter = &chacha_params;
+        mech.ulParameterLen = sizeof(chacha_params);
     }
 
     handle = p11prov_obj_get_handle(aesctx->key);
@@ -339,7 +346,7 @@ static int p11prov_enc_dec_init(P11PROV_AES_CTX *aesctx)
             return RET_OSSL_ERR;
         }
         ret = p11prov_get_session(aesctx->provctx, &slotid, NULL, NULL,
-                                  aesctx->mech.mechanism, NULL, NULL, false,
+                                  aesctx->mech, NULL, NULL, false,
                                   false, &aesctx->session);
 
         if (ret != CKR_OK) {
@@ -350,15 +357,15 @@ static int p11prov_enc_dec_init(P11PROV_AES_CTX *aesctx)
     }
 
     sess = p11prov_session_handle(aesctx->session);
-    P11PROV_debug("Operation = %d Aesctx Session  = %p  session handle = %u",
+    P11PROV_debug("Operation = %d Aesctx Session  = %p  session handle = %lu",
                     aesctx->operation, aesctx->session, sess);
     if (aesctx->operation) {
-        ret = p11prov_EncryptInit(aesctx->provctx, sess, &aesctx->mech, handle);
+        ret = p11prov_EncryptInit(aesctx->provctx, sess, &mech, handle);
     } else {
-        ret = p11prov_DecryptInit(aesctx->provctx, sess, &aesctx->mech, handle);
+        ret = p11prov_DecryptInit(aesctx->provctx, sess, &mech, handle);
     }
     if (ret != CKR_OK) {
-        P11PROV_debug("Error returned by C_EncryptInit/C_DecryptInit = %x", ret);
+        P11PROV_debug("Error returned by C_EncryptInit/C_DecryptInit = %lx", ret);
         return RET_OSSL_ERR;
     }
 
@@ -390,7 +397,7 @@ static int p11prov_aes_encrypt_init(void *ctx,
     aesctx->operation = ENCRYPT_OP;   /* For encryption */
 
     if (iv != NULL) {
-        if (ivlen != aesctx->ivlen) {
+        if (ivlen != aesctx->ivlen || !aesctx->iv) {
             ERR_raise(ERR_LIB_PROV, PROV_R_INVALID_IV_LENGTH);
             return RET_OSSL_ERR;
         }
@@ -467,7 +474,7 @@ static int p11prov_aes_decrypt_init(void *ctx,
     P11PROV_debug("aesctx = %p", aesctx);
 
     if (iv != NULL) {
-        if (ivlen != aesctx->ivlen) {
+        if (ivlen != aesctx->ivlen || !aesctx->iv) {
             ERR_raise(ERR_LIB_PROV, PROV_R_INVALID_IV_LENGTH);
             return RET_OSSL_ERR;
         }
@@ -566,8 +573,12 @@ static int p11prov_aes_update(void *ctx, unsigned char *out, size_t *outl,
     if (aesctx->aad_flag && aesctx->tls_aad_pad_sz) {
         if (aesctx->operation) {
             /* Remove the Tag */
-            inl = inl - aesctx->taglen;
+            if (SUB_OVERFLOW(inl, aesctx->taglen, &inl))
+                return RET_OSSL_ERR;
         } else if (aesctx->fixed_ivlen == EVP_GCM_TLS_FIXED_IV_LEN) {
+            if (!aesctx->iv)
+                return RET_OSSL_ERR;
+
             /* Get explicit IV from TLS record */
             memcpy(aesctx->iv + EVP_GCM_TLS_FIXED_IV_LEN, in,
                    EVP_GCM_TLS_EXPLICIT_IV_LEN);
@@ -579,12 +590,14 @@ static int p11prov_aes_update(void *ctx, unsigned char *out, size_t *outl,
         if (aesctx->fixed_ivlen == EVP_GCM_TLS_FIXED_IV_LEN) {
             /* Skip input buffer explicit IV */
             in = in + EVP_GCM_TLS_EXPLICIT_IV_LEN;
-            inl = inl - EVP_GCM_TLS_EXPLICIT_IV_LEN;
+            if (SUB_OVERFLOW(inl, EVP_GCM_TLS_EXPLICIT_IV_LEN, &inl))
+                return RET_OSSL_ERR;
         }
     } else {
         if (!aesctx->operation) {
             /* Add the Tag */
-            inl = inl + aesctx->taglen;
+            if (ADD_OVERFLOW(inl, aesctx->taglen, &inl))
+                return RET_OSSL_ERR;
         }
     }
 
@@ -603,7 +616,7 @@ static int p11prov_aes_update(void *ctx, unsigned char *out, size_t *outl,
             return RET_OSSL_ERR;
         }
         ret = p11prov_get_session(aesctx->provctx, &slotid, NULL, NULL,
-                                  aesctx->mech.mechanism, NULL, NULL, false, false,
+                                  aesctx->mech, NULL, NULL, false, false,
                                   &aesctx->session);
         if (ret != CKR_OK) {
             P11PROV_raise(aesctx->provctx, ret,
@@ -613,13 +626,13 @@ static int p11prov_aes_update(void *ctx, unsigned char *out, size_t *outl,
     }
 
     sess = p11prov_session_handle(aesctx->session);
-    P11PROV_debug("Operation = %d Aesctx Session  = %p  session handle = %u",
+    P11PROV_debug("Operation = %d Aesctx Session  = %p  session handle = %lu",
                    aesctx->operation, aesctx->session, sess);
     if (aesctx->operation) {
         ret =  p11prov_EncryptUpdate(aesctx->provctx, sess, (void *)in, inl, NULL, &out_size);
         if (ret != CKR_OK) {
             P11PROV_raise(aesctx->provctx, ret,
-                          "Failed to get out_size(%d) from C_EncryptUpdate call", out_size);
+                          "Failed to get out_size(%lu) from C_EncryptUpdate call", out_size);
             goto endsess;
         }
         P11PROV_debug("outl = %lu outsize = %lu out_size = %lu inl = %lu",
@@ -631,7 +644,7 @@ static int p11prov_aes_update(void *ctx, unsigned char *out, size_t *outl,
         if (ret != CKR_OK) {
             P11PROV_raise(
                 aesctx->provctx, ret,
-                "Failed to get out_size(%d) from C_DecryptUpdate call",
+                "Failed to get out_size(%lu) from C_DecryptUpdate call",
                 out_size);
             goto endsess;
         }
@@ -660,7 +673,8 @@ static int p11prov_aes_update(void *ctx, unsigned char *out, size_t *outl,
         }
 
         /* Add final bytes to output length */
-        *outl += out_size;
+        if (ADD_OVERFLOW(*outl, out_size, outl))
+            goto endsess;
     }
 
     result = RET_OSSL_OK;
@@ -683,13 +697,13 @@ static int p11prov_aes_final(void *ctx, unsigned char *out,
     }
 
     sess = p11prov_session_handle(aesctx->session);
-    P11PROV_debug("Operation = %d Aesctx Session  = %p  session handle = %u",
+    P11PROV_debug("Operation = %d Aesctx Session  = %p  session handle = %lu",
                    aesctx->operation, aesctx->session, sess);
     if (aesctx->operation) {
         ret = p11prov_EncryptFinal(aesctx->provctx, sess, NULL, &out_size);
         if (ret != CKR_OK) {
             P11PROV_raise(aesctx->provctx, ret,
-                          "Failed to get out_size(%d) from C_EncryptFinal call", out_size);
+                          "Failed to get out_size(%lu) from C_EncryptFinal call", out_size);
             goto endsess;
         }
         P11PROV_debug("outl = %lu out_size = %lu", *outl, out_size);
@@ -700,10 +714,16 @@ static int p11prov_aes_final(void *ctx, unsigned char *out,
 
         /* Get TAG value */
         if (aesctx->fixed_ivlen == EVP_GCM_TLS_FIXED_IV_LEN) {
+            if (!aesctx->tag)
+                goto endsess;
             memcpy(aesctx->tag, out + EVP_GCM_TLS_EXPLICIT_IV_LEN,
                    aesctx->taglen);
-            out_size -= EVP_GCM_TLS_FIXED_IV_LEN;
+            if (SUB_OVERFLOW(out_size, EVP_GCM_TLS_FIXED_IV_LEN, &out_size)) {
+                goto endsess;
+            }
         } else {
+            if (!aesctx->tag)
+                goto endsess;
             memcpy(aesctx->tag, out, aesctx->taglen);
             out_size = 0; /* At this point, no further encryption is needed */
         }
@@ -721,7 +741,7 @@ static int p11prov_aes_final(void *ctx, unsigned char *out,
         ret = p11prov_DecryptFinal(aesctx->provctx, sess, NULL, &out_size);
         if (ret != CKR_OK) {
             P11PROV_raise(aesctx->provctx, ret,
-                          "Failed to get out_size(%d) from C_DecryptFinal call", out_size);
+                          "Failed to get out_size(%lu) from C_DecryptFinal call", out_size);
             goto endsess;
         }
         P11PROV_debug("Decrypted length = %lu",  out_size);
@@ -815,7 +835,8 @@ static int p11prov_aes_set_ctx_params(void *vctx, const OSSL_PARAM params[])
     p = OSSL_PARAM_locate_const(params, OSSL_CIPHER_PARAM_AEAD_TAG);
     if (p != NULL) {
         if (p->data_type != OSSL_PARAM_OCTET_STRING
-                || p->data_size != ctx->taglen) {
+                || p->data_size != ctx->taglen
+                || !p->data) {
             ERR_raise(ERR_LIB_PROV, PROV_R_FAILED_TO_GET_PARAMETER);
             return RET_OSSL_ERR;
         }
@@ -858,25 +879,30 @@ static int p11prov_aes_set_ctx_params(void *vctx, const OSSL_PARAM params[])
     }
 
     p = OSSL_PARAM_locate_const(params, OSSL_CIPHER_PARAM_AEAD_TLS1_IV_FIXED);
-    if (p != NULL) {
+    if (p && p->data) {
         if (p->data_type != OSSL_PARAM_OCTET_STRING) {
             ERR_raise(ERR_LIB_PROV, PROV_R_FAILED_TO_GET_PARAMETER);
             return RET_OSSL_ERR;
         }
 
         /* Special case: -1 length restores whole IV */
-        if (p->data_size == (size_t)-1) {
+        if (p->data_size == SIZE_MAX) {
+            if (!ctx->iv)
+                return RET_OSSL_ERR;
+
             memcpy(ctx->iv, p->data, ctx->ivlen);
             ctx->fixed_ivlen = ctx->ivlen;
             ctx->iv_flag = true;
         } else if ((p->data_size < EVP_GCM_TLS_FIXED_IV_LEN)
-                   || (ctx->ivlen - (int)p->data_size)
-                          < EVP_GCM_TLS_EXPLICIT_IV_LEN) {
+                   || (ctx->ivlen < EVP_GCM_TLS_FIXED_IV_LEN + EVP_GCM_TLS_EXPLICIT_IV_LEN)) {
             /* Fixed field must be at least 4 bytes and invocation field at least 8 */
             ERR_raise(ERR_LIB_PROV, PROV_R_INVALID_IV_LENGTH);
             return RET_OSSL_ERR;
         }
         else {
+            if (!ctx->iv)
+                return RET_OSSL_ERR;
+
             memcpy(ctx->iv, p->data, p->data_size);
             ctx->fixed_ivlen = p->data_size;
             ctx->iv_flag = true;
@@ -884,7 +910,8 @@ static int p11prov_aes_set_ctx_params(void *vctx, const OSSL_PARAM params[])
     }
 
     p = OSSL_PARAM_locate_const(params, OSSL_CIPHER_PARAM_AEAD_TLS1_AAD);
-    if (p != NULL) {
+    if (p && p->data) {
+        int ilen = 0;
         size_t record_len;
 
         if (p->data_size != EVP_AEAD_TLS1_AAD_LEN) return RET_OSSL_ERR;
@@ -899,7 +926,11 @@ static int p11prov_aes_set_ctx_params(void *vctx, const OSSL_PARAM params[])
         ctx->aad_flag = 1;
         ctx->tls_aad_pad_sz = EVP_GCM_TLS_TAG_LEN;
 
-        record_len = ctx->aad[ctx->aadlen - 2] << 8 | ctx->aad[ctx->aadlen - 1];
+        ilen = ctx->aad[ctx->aadlen - 2] << 8 | ctx->aad[ctx->aadlen - 1];
+        if (ilen <= 0)
+            return RET_OSSL_ERR;
+
+        record_len = (size_t)ilen;
         /* Correct length for explicit iv. */
         if (record_len < EVP_GCM_TLS_EXPLICIT_IV_LEN) return RET_OSSL_ERR;
 
@@ -911,7 +942,7 @@ static int p11prov_aes_set_ctx_params(void *vctx, const OSSL_PARAM params[])
             record_len -= EVP_GCM_TLS_TAG_LEN;
         }
 
-        ctx->aad[ctx->aadlen - 2] = (unsigned char)(record_len >> 8);
+        ctx->aad[ctx->aadlen - 2] = (unsigned char)((record_len >> 8) & 0xff);
         ctx->aad[ctx->aadlen - 1] = (unsigned char)(record_len & 0xff);
     }
 

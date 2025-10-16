@@ -211,5 +211,10 @@ P11PROV_KEY_NODE* p11prov_ctx_key_node_add(P11PROV_CTX *ctx, CK_OBJECT_HANDLE pa
 P11PROV_KEY_NODE* p11prov_ctx_key_node_add_to(P11PROV_KEY_NODE* node, CK_OBJECT_HANDLE handle, const char *name);
 P11PROV_KEY_NODE* p11prov_ctx_key_node_last_toplevel(P11PROV_CTX *ctx);
 
+#define INC_OVERFLOW(x) __builtin_add_overflow(x, 1, &x)
+#define DEC_OVERFLOW(x) __builtin_dec_overflow(x, 1, &x)
+
+#define ADD_OVERFLOW(x, y, res) __builtin_add_overflow(x, y, res)
+#define SUB_OVERFLOW(x, y, res) __builtin_sub_overflow(x, y, res)
 
 #endif /* _PROVIDER_H */

@@ -53,7 +53,7 @@ const OSSL_DISPATCH p11prov_##cipher##size##mode##_functions[] = { \
       (void (*)(void))p11prov_##cipher##_gettable_ctx_params }, \
     { OSSL_FUNC_CIPHER_SETTABLE_CTX_PARAMS, \
      (void (*)(void))p11prov_##cipher##_settable_ctx_params }, \
-    OSSL_DISPATCH_END \
+    { 0, NULL } \
 };
 
 extern const OSSL_DISPATCH p11prov_aes256gcm_functions[];

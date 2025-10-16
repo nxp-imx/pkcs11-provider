@@ -9,6 +9,10 @@
 #include "openssl/rand.h"
 #include <string.h>
 
+#ifndef OSSL_PKEY_PARAM_ALGORITHM_ID
+#define OSSL_PKEY_PARAM_ALGORITHM_ID "algorithm-id"
+#endif
+
 #define DFLT_DIGEST "SHA256"
 
 DISPATCH_KEYMGMT_FN(common, gen_set_params);

@@ -143,7 +143,8 @@ static int p11prov_hmac_get_ctx_params(void *ctx, OSSL_PARAM params[])
             return RET_OSSL_ERR;
         }
 
-        OSSL_PARAM_set_size_t(p, digest_size);
+        if (!OSSL_PARAM_set_size_t(p, digest_size))
+            return RET_OSSL_ERR;
     }
 
     p = OSSL_PARAM_locate(params, OSSL_MAC_PARAM_BLOCK_SIZE);
@@ -154,7 +155,8 @@ static int p11prov_hmac_get_ctx_params(void *ctx, OSSL_PARAM params[])
             return RET_OSSL_ERR;
         }
 
-        OSSL_PARAM_set_size_t(p, block_size);
+        if (!OSSL_PARAM_set_size_t(p, block_size))
+            return RET_OSSL_ERR;
     }
 
     return RET_OSSL_OK;
@@ -302,12 +304,13 @@ static int p11prov_hmac_init(void *ctx, const unsigned char *key, size_t keylen,
     CK_OBJECT_HANDLE handle = 0;
     CK_OBJECT_HANDLE parent = 0;
     CK_SLOT_ID slotid;
+    int ret = 0;
 
     P11PROV_debug("hmac init (ctx:%p, key:%p[%zu], params:%p)", ctx, key,
                   keylen, params);
 
-    rv = p11prov_hmac_set_ctx_params(ctx, params);
-    if (rv != RET_OSSL_OK) {
+    ret = p11prov_hmac_set_ctx_params(ctx, params);
+    if (ret != RET_OSSL_OK) {
         P11PROV_raise(macctx->provctx, rv, "Invalid params");
         return RET_OSSL_ERR;
     }
@@ -385,7 +388,7 @@ static int p11prov_hmac_init(void *ctx, const unsigned char *key, size_t keylen,
 static int p11prov_hmac_update(void *ctx, const unsigned char *in, size_t inl)
 {
     P11PROV_MAC_CTX *macctx = (P11PROV_MAC_CTX *)ctx;
-    size_t written = 0;
+    int written = 0;
 
     if (!macctx->data) {
         P11PROV_raise(ctx, CKR_FUNCTION_FAILED, "Invalid data BIO");
@@ -393,7 +396,10 @@ static int p11prov_hmac_update(void *ctx, const unsigned char *in, size_t inl)
     }
 
     written = BIO_write(macctx->data, in, inl);
-    if (written != inl) {
+    if (written <= 0)
+        return RET_OSSL_ERR;
+
+    if ((size_t)written != inl) {
         P11PROV_raise(ctx, CKR_HOST_MEMORY, "Not enough memory");
         return RET_OSSL_ERR;
     }
@@ -407,14 +413,17 @@ static int p11prov_hmac_final(void *ctx, unsigned char *out, size_t *outl,
     P11PROV_MAC_CTX *macctx = (P11PROV_MAC_CTX *)ctx;
     CK_RV rv = CKR_OK;
     CK_BYTE_PTR data = NULL;
-    CK_ULONG datalen = 0;
+    long datalen = 0;
     CK_ULONG siglen = 0;
 
     datalen = BIO_get_mem_data(macctx->data, &data);
+    if (datalen <= 0)
+        return RET_OSSL_ERR;
+
     siglen = outsize;
 
     rv = p11prov_Sign(macctx->provctx, p11prov_session_handle(macctx->session),
-                      data, datalen, out, &siglen);
+                      data, (CK_ULONG)datalen, out, &siglen);
     if (rv != CKR_OK) {
         return RET_OSSL_ERR;
     }

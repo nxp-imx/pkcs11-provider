@@ -1897,7 +1897,7 @@ void p11prov_key_node_set_cleanup(P11PROV_KEY_NODE* node, bool value)
 
 P11PROV_KEY_NODE* p11prov_key_node_find(P11PROV_KEY_NODE* node, CK_OBJECT_HANDLE handle)
 {
-    if (!node)
+    if (!node || !node->children)
         return NULL;
 
     if (node->handle == handle)
@@ -1970,8 +1970,10 @@ static void p11prov_ctx_key_node_free_one(P11PROV_CTX *ctx, CK_SESSION_HANDLE se
 
 void p11prov_ctx_key_node_free(P11PROV_CTX *ctx, CK_SESSION_HANDLE session, P11PROV_KEY_NODE* node)
 {
-    for (int i = 0; i < node->n_children; i++) {
-        p11prov_ctx_key_node_free(ctx, session, node->children[i]);
+    if (node->n_children && node->children) {
+        for (int i = 0; i < node->n_children; i++) {
+            p11prov_ctx_key_node_free(ctx, session, node->children[i]);
+        }
     }
 
     p11prov_ctx_key_node_free_one(ctx, session, node);
@@ -1979,7 +1981,7 @@ void p11prov_ctx_key_node_free(P11PROV_CTX *ctx, CK_SESSION_HANDLE session, P11P
 
 P11PROV_KEY_NODE* p11prov_ctx_key_node_last_toplevel(P11PROV_CTX *ctx)
 {
-    if (ctx->key_node_root->n_children <= 0)
+    if (!ctx || !ctx->key_node_root || !ctx->key_node_root->children || ctx->key_node_root->n_children <= 0)
         return NULL;
 
     return ctx->key_node_root->children[ctx->key_node_root->n_children - 1];
