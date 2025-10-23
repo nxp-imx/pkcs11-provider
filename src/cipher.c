@@ -307,7 +307,9 @@ static int p11prov_enc_dec_init(P11PROV_AES_CTX *aesctx)
     CK_OBJECT_HANDLE handle;
     CK_GCM_PARAMS gcm_params = { 0 };
     CK_SALSA20_CHACHA20_POLY1305_PARAMS chacha_params = { 0 };
-    CK_MECHANISM mech = { 0 };
+    CK_MECHANISM mech = {
+        .mechanism = aesctx->mech
+    };
 
     if (aesctx->mech == CKM_AES_GCM) {
         gcm_params.pIv = aesctx->iv;

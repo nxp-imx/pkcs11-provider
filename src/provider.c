@@ -1897,11 +1897,14 @@ void p11prov_key_node_set_cleanup(P11PROV_KEY_NODE* node, bool value)
 
 P11PROV_KEY_NODE* p11prov_key_node_find(P11PROV_KEY_NODE* node, CK_OBJECT_HANDLE handle)
 {
-    if (!node || !node->children)
+    if (!node)
         return NULL;
 
     if (node->handle == handle)
         return node;
+
+    if (!node->children)
+        return NULL;
 
     P11PROV_KEY_NODE* found = NULL;
     for (int i = 0; i < node->n_children; i++) {
