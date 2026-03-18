@@ -1,0 +1,99 @@
+#!/bin/bash -e
+# SPDX-License-Identifier: Apache-2.0
+
+source "${TESTSSRCDIR}/helpers.sh"
+
+title PARA "TLS1-PRF Derivation"
+
+export TLS12_ECDH_SECRET=aabbccddeeffaabbccddeeffaabbccdd
+export TLS12_MASTER_SECRET=aabbccddeeffaabbccddeeffaabbccddeeffaabbccddeeff
+
+export TLS12_MS_INPUT="master secret0000000000000000000000000000000011111111111111111111111111111111"
+export TLS12_KE_INPUT="key expansion1111111111111111111111111111111100000000000000000000000000000000"
+export TLS12_CF_INPUT="client finishedaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+export TLS12_SF_INPUT="server finishedbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+
+declare -a TLS12_DIGESTS=(
+    SHA256
+    SHA-256
+    SHA2-256
+    SHA384
+    SHA-384
+    SHA2-384
+)
+
+declare -a TLS12_KDF_LENGTHS=(
+    128 # AES-CBC-128-SHA256
+    192 # AES-CBC-256-SHA384
+    40  # AES-CCM-128-SHA256 & AES-GCM-128-SHA256
+    72  # AES-CCM-256-SHA384 & AES-GCM-256-SHA384
+    88  # CHACHA20-POLY1305-SHA256
+)
+
+for digest in "${TLS12_DIGESTS[@]}"; do
+    # Derive the master secret
+    ossl "
+    pkeyutl -derive -kdf TLS1-PRF -kdflen 48
+                    -pkeyopt digest:${digest}
+                    -pkeyopt secret:${TLS12_ECDH_SECRET}
+                    -pkeyopt seed:\"${TLS12_MS_INPUT}\"
+                    -propquery provider=pkcs11
+                    -out ${TMPPDIR}/tls1-prf-1-out-pkcs11.bin"
+    ossl "
+    pkeyutl -derive -kdf TLS1-PRF -kdflen 48
+                    -pkeyopt digest:${digest}
+                    -pkeyopt secret:${TLS12_ECDH_SECRET}
+                    -pkeyopt seed:\"${TLS12_MS_INPUT}\"
+                    -out ${TMPPDIR}/tls1-prf-1-out.bin"
+    diff "${TMPPDIR}/tls1-prf-1-out-pkcs11.bin" "${TMPPDIR}/tls1-prf-1-out.bin"
+
+    for kdflen in "${TLS12_KDF_LENGTHS[@]}"; do
+        # Derive key expansion
+        ossl "
+        pkeyutl -derive -kdf TLS1-PRF -kdflen ${kdflen}
+                        -pkeyopt digest:${digest}
+                        -pkeyopt secret:${TLS12_MASTER_SECRET}
+                        -pkeyopt seed:\"${TLS12_KE_INPUT}\"
+                        -propquery provider=pkcs11
+                        -out ${TMPPDIR}/tls1-prf-2-out-pkcs11.bin"
+        ossl "
+        pkeyutl -derive -kdf TLS1-PRF -kdflen ${kdflen}
+                        -pkeyopt digest:${digest}
+                        -pkeyopt secret:${TLS12_MASTER_SECRET}
+                        -pkeyopt seed:\"${TLS12_KE_INPUT}\"
+                        -out ${TMPPDIR}/tls1-prf-2-out.bin"
+        diff "${TMPPDIR}/tls1-prf-2-out-pkcs11.bin" "${TMPPDIR}/tls1-prf-2-out.bin"
+
+        # Derive client finished
+        ossl "
+        pkeyutl -derive -kdf TLS1-PRF -kdflen 12
+                        -pkeyopt digest:${digest}
+                        -pkeyopt secret:${TLS12_MASTER_SECRET}
+                        -pkeyopt seed:\"${TLS12_CF_INPUT}\"
+                        -propquery provider=pkcs11
+                        -out ${TMPPDIR}/tls1-prf-3-out-pkcs11.bin"
+        ossl "
+        pkeyutl -derive -kdf TLS1-PRF -kdflen 12
+                        -pkeyopt digest:${digest}
+                        -pkeyopt secret:${TLS12_MASTER_SECRET}
+                        -pkeyopt seed:\"${TLS12_CF_INPUT}\"
+                        -out ${TMPPDIR}/tls1-prf-3-out.bin"
+        diff "${TMPPDIR}/tls1-prf-3-out-pkcs11.bin" "${TMPPDIR}/tls1-prf-3-out.bin"
+
+        # Derive server finished
+        ossl "
+        pkeyutl -derive -kdf TLS1-PRF -kdflen 12
+                        -pkeyopt digest:${digest}
+                        -pkeyopt secret:${TLS12_MASTER_SECRET}
+                        -pkeyopt seed:\"${TLS12_SF_INPUT}\"
+                        -propquery provider=pkcs11
+                        -out ${TMPPDIR}/tls1-prf-4-out-pkcs11.bin"
+        ossl "
+        pkeyutl -derive -kdf TLS1-PRF -kdflen 12
+                        -pkeyopt digest:${digest}
+                        -pkeyopt secret:${TLS12_MASTER_SECRET}
+                        -pkeyopt seed:\"${TLS12_SF_INPUT}\"
+                        -out ${TMPPDIR}/tls1-prf-4-out.bin"
+        diff "${TMPPDIR}/tls1-prf-4-out-pkcs11.bin" "${TMPPDIR}/tls1-prf-4-out.bin"
+    done
+done
