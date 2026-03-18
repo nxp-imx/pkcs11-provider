@@ -1,4 +1,5 @@
 /* Copyright (C) 2022-2025 Simo Sorce <simo@redhat.com>
+   Copyright 2025-2026 NXP
    SPDX-License-Identifier: Apache-2.0 */
 
 #include "obj/internal.h"
@@ -6,6 +7,7 @@
 #define SECRET_KEY_ATTRS 2
 P11PROV_OBJ *p11prov_create_secret_key(P11PROV_CTX *provctx,
                                        P11PROV_SESSION *session,
+                                       CK_MECHANISM_TYPE allowed_mechanism,
                                        bool session_key, unsigned char *secret,
                                        size_t secretlen)
 {
@@ -21,6 +23,7 @@ P11PROV_OBJ *p11prov_create_secret_key(P11PROV_CTX *provctx,
         { CKA_TOKEN, &val_token, sizeof(val_token) },
         { CKA_DERIVE, &val_true, sizeof(val_true) },
         { CKA_VALUE, (void *)secret, secretlen },
+        { 0, NULL, 0 } /* Filler to set CKA_ALLOWED_MECHANISMS if needed */
     };
     CK_ULONG tcount = sizeof(template) / sizeof(CK_ATTRIBUTE);
     CK_OBJECT_HANDLE key_handle;
@@ -28,6 +31,14 @@ P11PROV_OBJ *p11prov_create_secret_key(P11PROV_CTX *provctx,
     struct fetch_attrs attrs[SECRET_KEY_ATTRS];
     int num;
     CK_RV ret;
+
+    if (is_smw_token(provctx)) {
+        template[tcount - 1].type = CKA_ALLOWED_MECHANISMS;
+        template[tcount - 1].pValue = &allowed_mechanism;
+        template[tcount - 1].ulValueLen = 1;
+    } else {
+        tcount -= 1;
+    }
 
     sess = p11prov_session_handle(session);
 

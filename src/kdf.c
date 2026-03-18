@@ -1,4 +1,5 @@
 /* Copyright (C) 2022 Simo Sorce <simo@redhat.com>
+   Copyright 2025-2026 NXP
    SPDX-License-Identifier: Apache-2.0 */
 
 #include "provider.h"
@@ -116,7 +117,7 @@ static CK_RV inner_pkcs11_key(P11PROV_KDF_CTX *hkdfctx,
 
     if (hkdfctx->session == NULL) {
         ret = p11prov_get_session(hkdfctx->provctx, &slotid, NULL, NULL,
-                                  mech_type, NULL, NULL, false, false,
+                                  mech_type, NULL, NULL, false, true,
                                   &hkdfctx->session);
         if (ret != CKR_OK) {
             return ret;
@@ -126,16 +127,25 @@ static CK_RV inner_pkcs11_key(P11PROV_KDF_CTX *hkdfctx,
         return CKR_SESSION_HANDLE_INVALID;
     }
 
-    *keyobj = p11prov_create_secret_key(hkdfctx->provctx, hkdfctx->session,
-                                        true, (void *)key, keylen);
+    if (is_smw_token(hkdfctx->provctx) && is_smw_handle(key)) {
+        ret = p11prov_obj_from_handle(hkdfctx->provctx, hkdfctx->session,
+                                      smw_get_handle(key), keyobj);
+        if (ret != CKR_OK) return ret;
+    } else {
+        *keyobj = p11prov_create_secret_key(hkdfctx->provctx, hkdfctx->session,
+                                            CKK_GENERIC_SECRET, true,
+                                            (void *)key, keylen);
+    }
     if (*keyobj == NULL) {
         return CKR_KEY_HANDLE_INVALID;
     }
     return CKR_OK;
 }
 
-static int inner_extract_key_value(P11PROV_CTX *ctx, P11PROV_SESSION *session,
+static int inner_extract_key_value(P11PROV_KDF_CTX *kdfctx,
+                                   P11PROV_SESSION *session,
                                    CK_OBJECT_HANDLE dkey_handle,
+                                   CK_OBJECT_HANDLE parent_handle,
                                    unsigned char *key, size_t keylen)
 {
     CK_ULONG key_size;
@@ -145,23 +155,47 @@ static int inner_extract_key_value(P11PROV_CTX *ctx, P11PROV_SESSION *session,
 
     P11PROV_debug("HKDF derived key handle: %lu", dkey_handle);
     FA_SET_BUF_VAL(attrs, num, CKA_VALUE, key, keylen, true);
-    ret = p11prov_fetch_attributes(ctx, session, dkey_handle, attrs, num);
+    ret = p11prov_fetch_attributes(kdfctx->provctx, session, dkey_handle, attrs,
+                                   num);
     if (ret != CKR_OK) {
-        P11PROV_raise(ctx, ret, "Failed to retrieve derived key");
-        return ret;
+        if (is_smw_token(kdfctx->provctx)) {
+            const char *name = NULL;
+            size_t namelen = 0;
+            bool cleanup = false;
+
+            if (kdfctx->is_tls13_kdf) {
+                name = (const char *)kdfctx->label;
+                namelen = kdfctx->labellen;
+                if (!OPENSSL_strcasecmp(name, "key")) cleanup = true;
+            } else {
+                name = "key";
+                if (!OPENSSL_strncasecmp((const char *)kdfctx->data,
+                                         "key expansion", 13))
+                    cleanup = true;
+            }
+
+            smw_set_handle(key, dkey_handle);
+        } else {
+            P11PROV_raise(kdfctx->provctx, ret,
+                          "Failed to retrieve derived key");
+            return ret;
+        }
     }
     FA_GET_LEN(attrs, 0, key_size);
     if (key_size != keylen) {
-        ret = CKR_GENERAL_ERROR;
-        P11PROV_raise(ctx, ret, "Expected derived key of len %zu, but got %lu",
-                      keylen, key_size);
-        return ret;
+        if (!is_smw_token(kdfctx->provctx)) {
+            ret = CKR_GENERAL_ERROR;
+            P11PROV_raise(kdfctx->provctx, ret,
+                          "Expected derived key of len %zu, but got %lu",
+                          keylen, key_size);
+            return ret;
+        }
     }
 
     return CKR_OK;
 }
 
-static int inner_derive_key(P11PROV_CTX *ctx, P11PROV_OBJ *key,
+static int inner_derive_key(P11PROV_KDF_CTX *ctx, P11PROV_OBJ *key,
                             P11PROV_SESSION **session, CK_MECHANISM *mechanism,
                             CK_KEY_TYPE key_type, size_t keylen,
                             CK_OBJECT_HANDLE *dkey_handle)
@@ -170,13 +204,21 @@ static int inner_derive_key(P11PROV_CTX *ctx, P11PROV_OBJ *key,
     CK_BBOOL val_false = CK_FALSE;
     CK_BBOOL val_true = CK_TRUE;
     CK_ULONG key_size = keylen;
-    CK_ATTRIBUTE key_template[6] = {
+    CK_MECHANISM_TYPE allowed_mechanisms[3] = { 0 };
+    CK_ATTRIBUTE key_template[12] = {
         { CKA_CLASS, &class, sizeof(class) },
         { CKA_TOKEN, &val_false, sizeof(val_false) },
         { CKA_VALUE_LEN, &key_size, sizeof(key_size) },
         { CKA_KEY_TYPE, &key_type, sizeof(key_type) },
         { CKA_SENSITIVE, &val_false, sizeof(val_false) },
         { CKA_EXTRACTABLE, &val_true, sizeof(val_true) },
+        { CKA_ENCRYPT, &val_false, sizeof(val_false) },
+        { CKA_DECRYPT, &val_false, sizeof(val_false) },
+        { CKA_SIGN, &val_false, sizeof(val_false) },
+        { CKA_VERIFY, &val_false, sizeof(val_false) },
+        { CKA_DERIVE, &val_false, sizeof(val_false) },
+        { CKA_ALLOWED_MECHANISMS, allowed_mechanisms,
+          sizeof(allowed_mechanisms) },
     };
     CK_ULONG key_tmpl_len = 0;
     CK_RV ret;
@@ -189,9 +231,78 @@ static int inner_derive_key(P11PROV_CTX *ctx, P11PROV_OBJ *key,
         key_tmpl_len = 3;
     } else {
         ret = CKR_ARGUMENTS_BAD;
-        P11PROV_raise(ctx, ret, "Invalid mechanism type: %lu",
+        P11PROV_raise(ctx->provctx, ret, "Invalid mechanism type: %lu",
                       mechanism->mechanism);
         return ret;
+    }
+
+    if (is_smw_token(ctx->provctx)) {
+        if (!strncmp((const char *)ctx->label, "key", ctx->labellen)) {
+            key_type = CKK_AES;
+            key_tmpl_len = 12;
+
+            /* sensitive */
+            key_template[4].pValue = &val_true;
+            /* extractable */
+            key_template[5].pValue = &val_false;
+            /* encrypt */
+            key_template[6].pValue = &val_true;
+            /* decrypt */
+            key_template[7].pValue = &val_true;
+
+            allowed_mechanisms[0] = CKM_AES_GCM;
+            allowed_mechanisms[1] = CKM_CHACHA20_POLY1305;
+            key_template[11].ulValueLen = 2 * sizeof(CK_MECHANISM_TYPE);
+        } else if (!strncmp((const char *)ctx->label, "iv", ctx->labellen)) {
+            key_type = CKK_GENERIC_SECRET;
+            key_tmpl_len = 6;
+
+            /* sensitive */
+            key_template[4].pValue = &val_false;
+            /* extractable */
+            key_template[5].pValue = &val_true;
+        } else if (!strncmp((const char *)ctx->label, "finished",
+                            ctx->labellen)) {
+            if (key_size == 32) {
+                key_type = CKK_SHA256_HMAC;
+                allowed_mechanisms[0] = CKM_SHA256_HMAC;
+            } else if (key_size == 48) {
+                key_type = CKK_SHA384_HMAC;
+                allowed_mechanisms[0] = CKM_SHA384_HMAC;
+            } else {
+                return CKR_ARGUMENTS_BAD;
+            }
+
+            key_tmpl_len = 12;
+
+            /* sensitive */
+            key_template[4].pValue = &val_true;
+            /* extractable */
+            key_template[5].pValue = &val_false;
+            /* sign */
+            key_template[8].pValue = &val_true;
+            /* verify */
+            key_template[9].pValue = &val_true;
+
+            key_template[11].ulValueLen = 1 * sizeof(CK_MECHANISM_TYPE);
+        } else if (!strncmp((const char *)ctx->label, "exp master",
+                            ctx->labellen)) {
+            /* Don't derive it, OpenSSL requests but never frees it */
+            return CKR_OK;
+        } else {
+            key_type = CKK_GENERIC_SECRET;
+            key_tmpl_len = 12;
+
+            /* sensitive */
+            key_template[4].pValue = &val_true;
+            /* extractable */
+            key_template[5].pValue = &val_false;
+            /* derive */
+            key_template[10].pValue = &val_true;
+
+            allowed_mechanisms[0] = CKM_HKDF_DERIVE;
+            key_template[11].ulValueLen = 1 * sizeof(CK_MECHANISM_TYPE);
+        }
     }
 
     return p11prov_derive_key(key, mechanism, key_template, key_tmpl_len,
@@ -247,6 +358,10 @@ static int p11prov_hkdf_derive(void *ctx, unsigned char *key, size_t keylen,
     CK_RV ret;
     int err;
 
+    if (is_smw_token(hkdfctx->provctx)) {
+        mechanism.mechanism = CKM_HKDF_DERIVE;
+    }
+
     P11PROV_debug("hkdf derive (ctx:%p, key:%p[%zu], params:%p)", ctx, key,
                   keylen, params);
 
@@ -273,15 +388,15 @@ static int p11prov_hkdf_derive(void *ctx, unsigned char *key, size_t keylen,
         return RET_OSSL_ERR;
     }
 
-    ret = inner_derive_key(hkdfctx->provctx, hkdfctx->key, &hkdfctx->session,
-                           &mechanism, CK_UNAVAILABLE_INFORMATION, keylen,
-                           &dkey_handle);
+    ret = inner_derive_key(hkdfctx, hkdfctx->key, &hkdfctx->session, &mechanism,
+                           CK_UNAVAILABLE_INFORMATION, keylen, &dkey_handle);
     if (ret != CKR_OK) {
         return RET_OSSL_ERR;
     }
 
-    ret = inner_extract_key_value(hkdfctx->provctx, hkdfctx->session,
-                                  dkey_handle, key, keylen);
+    ret = inner_extract_key_value(hkdfctx, hkdfctx->session, dkey_handle,
+                                  p11prov_obj_get_handle(hkdfctx->key), key,
+                                  keylen);
     if (ret != CKR_OK) {
         return RET_OSSL_ERR;
     }
@@ -358,8 +473,8 @@ static void *p11prov_hkdf_derive_skey(void *ctx, const char *key_type,
         return NULL;
     }
 
-    ret = inner_derive_key(hkdfctx->provctx, hkdfctx->key, &hkdfctx->session,
-                           &mechanism, keytype, keylen, &dkey_handle);
+    ret = inner_derive_key(hkdfctx, hkdfctx->key, &hkdfctx->session, &mechanism,
+                           keytype, keylen, &dkey_handle);
     if (ret != CKR_OK) {
         return NULL;
     }
@@ -461,8 +576,8 @@ p11prov_tls13_expand_label(P11PROV_KDF_CTX *hkdfctx, P11PROV_OBJ *keyobj,
         return CKR_HOST_MEMORY;
     }
 
-    ret = inner_derive_key(hkdfctx->provctx, keyobj, &hkdfctx->session,
-                           &mechanism, key_type, keylen, dkey_handle);
+    ret = inner_derive_key(hkdfctx, keyobj, &hkdfctx->session, &mechanism,
+                           key_type, keylen, dkey_handle);
 
     OPENSSL_cleanse(params.pInfo, params.ulInfoLen);
     return ret;
@@ -523,7 +638,7 @@ static CK_RV p11prov_tls13_derive_secret(P11PROV_KDF_CTX *hkdfctx,
         }
 
         /* In OpenSSL the salt is used as the derivation key */
-        ret = inner_pkcs11_key(hkdfctx, CKM_HKDF_DATA, hkdfctx->salt,
+        ret = inner_pkcs11_key(hkdfctx, CKM_HKDF_DERIVE, hkdfctx->salt,
                                hkdfctx->saltlen, &ek);
         if (ret != CKR_OK) {
             return ret;
@@ -531,18 +646,22 @@ static CK_RV p11prov_tls13_derive_secret(P11PROV_KDF_CTX *hkdfctx,
 
         ret = p11prov_tls13_expand_label(
             hkdfctx, ek, hkdfctx->prefix, hkdfctx->prefixlen, hkdfctx->label,
-            hkdfctx->labellen, info, hashlen, hashlen, CKM_HKDF_DATA,
+            hkdfctx->labellen, info, hashlen, hashlen, CKM_HKDF_DERIVE,
             CK_UNAVAILABLE_INFORMATION, &skey_handle);
-        p11prov_obj_free(ek);
+
+        if (!is_smw_token(hkdfctx->provctx)) p11prov_obj_free(ek);
+
         if (ret != CKR_OK) {
             return ret;
         }
 
-        ret = inner_extract_key_value(hkdfctx->provctx, hkdfctx->session,
-                                      skey_handle, saltbuf, saltlen);
+        ret = inner_extract_key_value(hkdfctx, hkdfctx->session, skey_handle,
+                                      p11prov_obj_get_handle(ek), saltbuf,
+                                      saltlen);
         if (ret != CKR_OK) {
             return ret;
         }
+        if (is_smw_token(hkdfctx->provctx)) p11prov_obj_free(ek);
     }
 
     params.pSalt = saltbuf;
@@ -556,8 +675,8 @@ static CK_RV p11prov_tls13_derive_secret(P11PROV_KDF_CTX *hkdfctx,
         keyobj = zerokey;
     }
 
-    ret = inner_derive_key(hkdfctx->provctx, keyobj, &hkdfctx->session,
-                           &mechanism, key_type, keylen, dkey_handle);
+    ret = inner_derive_key(hkdfctx, keyobj, &hkdfctx->session, &mechanism,
+                           key_type, keylen, dkey_handle);
 
     p11prov_obj_free(zerokey);
     return ret;
@@ -598,7 +717,7 @@ static int p11prov_tls13_kdf_derive(void *ctx, unsigned char *key,
         ret = p11prov_tls13_expand_label(
             hkdfctx, hkdfctx->key, hkdfctx->prefix, hkdfctx->prefixlen,
             hkdfctx->label, hkdfctx->labellen, hkdfctx->data, hkdfctx->datalen,
-            keylen, CKM_HKDF_DATA, CK_UNAVAILABLE_INFORMATION, &dkey_handle);
+            keylen, CKM_HKDF_DERIVE, CK_UNAVAILABLE_INFORMATION, &dkey_handle);
         if (ret != CKR_OK) {
             return RET_OSSL_ERR;
         }
@@ -606,7 +725,7 @@ static int p11prov_tls13_kdf_derive(void *ctx, unsigned char *key,
     case EVP_KDF_HKDF_MODE_EXTRACT_ONLY:
         /* key can be null here */
         ret = p11prov_tls13_derive_secret(
-            hkdfctx, hkdfctx->key, keylen, CKM_HKDF_DATA,
+            hkdfctx, hkdfctx->key, keylen, CKM_HKDF_DERIVE,
             CK_UNAVAILABLE_INFORMATION, &dkey_handle);
         if (ret != CKR_OK) {
             return RET_OSSL_ERR;
@@ -616,8 +735,9 @@ static int p11prov_tls13_kdf_derive(void *ctx, unsigned char *key,
         return RET_OSSL_ERR;
     }
 
-    ret = inner_extract_key_value(hkdfctx->provctx, hkdfctx->session,
-                                  dkey_handle, key, keylen);
+    ret = inner_extract_key_value(hkdfctx, hkdfctx->session, dkey_handle,
+                                  p11prov_obj_get_handle(hkdfctx->key), key,
+                                  keylen);
     if (ret != CKR_OK) {
         return RET_OSSL_ERR;
     }
