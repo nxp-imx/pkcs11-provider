@@ -562,6 +562,13 @@ static CK_RV p11prov_cipher_session_init(struct p11prov_cipher_ctx *cctx)
         cctx->mech.mechanism = CKM_AES_CBC;
     }
 
+    if (is_smw_token(cctx->provctx)) {
+        /* SMW does not support the CBC_PAD mechanism*/
+        if (cctx->mech.mechanism == CKM_AES_CBC_PAD) {
+            cctx->mech.mechanism = CKM_AES_CBC;
+        }
+    }
+
     rv = p11prov_try_session_ref(cctx->key, cctx->mech.mechanism, true, false,
                                  &cctx->session);
     if (rv != CKR_OK) {
@@ -615,10 +622,25 @@ static int p11prov_cipher_legacy_init(void *ctx, CK_FLAGS op,
     }
 
     if (key != NULL && keylen > 0) {
-        /* The only way to fulfill this request is by importing the AES key
-         * in the token as a session object */
-        skey =
-            p11prov_obj_import_secret_key(cctx->provctx, CKK_AES, key, keylen);
+        if (is_smw_token(cctx->provctx) && is_smw_handle(key)) {
+            CK_SLOT_ID slotid = 0;
+
+            p11prov_get_session(cctx->provctx, &slotid, NULL, NULL,
+                                CK_UNAVAILABLE_INFORMATION, NULL, NULL, true,
+                                false, &cctx->session);
+
+            p11prov_obj_from_handle(cctx->provctx, cctx->session,
+                                    smw_get_handle(key), &skey);
+
+            p11prov_return_session(cctx->session);
+            cctx->session = NULL;
+            cctx->session_state = SESS_UNUSED;
+        } else {
+            /* The only way to fulfill this request is by importing the AES key
+             * in the token as a session object */
+            skey = p11prov_obj_import_secret_key(cctx->provctx, CKK_AES, key,
+                                                 keylen);
+        }
         if (!skey) {
             return RET_OSSL_ERR;
         }
@@ -987,6 +1009,19 @@ static int p11prov_cipher_update(void *ctx, unsigned char *out, size_t *outl,
         }
     }
 
+    if (is_smw_token(cctx->provctx)) {
+        /* If the IV generator is set for the decryption operation,
+         * SMW returns an error. Disable the IV generator in this case. */
+        CK_GCM_MESSAGE_PARAMS_PTR gcm = NULL;
+
+        if (cctx->mech.mechanism == CKM_AES_GCM
+            && cctx->operation == CKF_MESSAGE_DECRYPT) {
+            gcm = (CK_GCM_MESSAGE_PARAMS_PTR)cctx->mech.pParameter;
+
+            gcm->ivGenerator = CKG_NO_GENERATE;
+        }
+    }
+
     if (!cctx->session) {
         rv = p11prov_cipher_session_init(cctx);
         if (rv != CKR_OK) {
@@ -1020,6 +1055,11 @@ static int p11prov_cipher_update(void *ctx, unsigned char *out, size_t *outl,
              * auto-finalize the session as OpenSSL won't */
             rv = p11prov_Encrypt(cctx->provctx, session_handle, (void *)in,
                                  inlen, out, &outlen);
+
+            if (is_smw_token(cctx->provctx)) {
+                /* SMW may not correctly update the output length */
+                outlen = inlen;
+            }
 
             cctx->session_state = SESS_FINALIZED;
             /* unconditionally return the session */
@@ -1082,6 +1122,15 @@ static int p11prov_cipher_update(void *ctx, unsigned char *out, size_t *outl,
             rv = tls_post_aead(cctx, out, &outlen);
         }
 
+        if (is_smw_token(cctx->provctx)) {
+            /* Always return the session for SMW TLS1.2 */
+            if (cctx->tlsver == TLS1_2_VERSION) {
+                cctx->session_state = SESS_FINALIZED;
+                p11prov_return_session(cctx->session);
+                cctx->session = NULL;
+            }
+        }
+
         OPENSSL_clear_free(cctx->aad, cctx->aadsize);
         cctx->aad = NULL;
         cctx->aadsize = 0;
@@ -1101,6 +1150,15 @@ static int p11prov_cipher_update(void *ctx, unsigned char *out, size_t *outl,
             (CK_BYTE_PTR)in, inl, out, &outlen);
 
         /* No need to call tls_post_aead() after decryption */
+
+        if (is_smw_token(cctx->provctx)) {
+            /* Always return the session for SMW TLS1.2*/
+            if (cctx->tlsver == TLS1_2_VERSION) {
+                cctx->session_state = SESS_FINALIZED;
+                p11prov_return_session(cctx->session);
+                cctx->session = NULL;
+            }
+        }
 
         OPENSSL_clear_free(cctx->aad, cctx->aadsize);
         cctx->aad = NULL;
@@ -1141,10 +1199,24 @@ static int p11prov_cipher_final(void *ctx, unsigned char *out, size_t *outl,
     case CKF_MESSAGE_ENCRYPT:
         rv = p11prov_MessageEncryptFinal(cctx->provctx,
                                          p11prov_session_handle(cctx->session));
+        if (is_smw_token(cctx->provctx)) {
+            /* Ignore this benign error */
+            if (rv == CKR_OPERATION_NOT_INITIALIZED) {
+                outlen = 0;
+                rv = CKR_OK;
+            }
+        }
         break;
     case CKF_MESSAGE_DECRYPT:
         rv = p11prov_MessageDecryptFinal(cctx->provctx,
                                          p11prov_session_handle(cctx->session));
+        if (is_smw_token(cctx->provctx)) {
+            /* Ignore this benign error */
+            if (rv == CKR_OPERATION_NOT_INITIALIZED) {
+                outlen = 0;
+                rv = CKR_OK;
+            }
+        }
         break;
     default:
         rv = CKR_GENERAL_ERROR;
