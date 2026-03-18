@@ -1,4 +1,5 @@
 /* Copyright (C) 2022 Simo Sorce <simo@redhat.com>
+   Copyright 2025-2026 NXP
    SPDX-License-Identifier: Apache-2.0 */
 
 #include "provider.h"
@@ -231,7 +232,9 @@ static void *p11prov_ecdh_derive_skey(void *ctx, const char *key_type,
     CK_BBOOL val_true = CK_TRUE;
     CK_BBOOL val_false = CK_FALSE;
     CK_ULONG key_size = keylen;
-    CK_ATTRIBUTE key_template[6] = {
+    CK_MECHANISM_TYPE allowed_mechanism = CKM_HKDF_DERIVE;
+
+    CK_ATTRIBUTE key_template[9] = {
         { CKA_CLASS, &key_class, sizeof(key_class) },
         { CKA_KEY_TYPE, &keytype, sizeof(keytype) },
         /* To be maximally compatible with OpenSSL not fully
@@ -242,8 +245,24 @@ static void *p11prov_ecdh_derive_skey(void *ctx, const char *key_type,
         { CKA_EXTRACTABLE, &val_true, sizeof(val_true) },
         { CKA_VALUE_LEN, &key_size, sizeof(key_size) },
         { CKA_TOKEN, &val_false, sizeof(val_false) },
+        { CKA_DERIVE, &val_true, sizeof(val_true) },
+        { CKA_SIGN, &val_true, sizeof(val_true) },
     };
     size_t key_tmpl_size = sizeof(key_template) / sizeof(CK_ATTRIBUTE);
+
+    if (is_smw_token(ecdhctx->provctx)) {
+        /* Set CKA_TOKEN to true */
+        key_template[5].pValue = &val_true;
+        key_template[5].ulValueLen = sizeof(val_true);
+
+        /* Set CKA_ALLOWED_MECHANISMS */
+        key_template[key_tmpl_size - 1].type = CKA_ALLOWED_MECHANISMS;
+        key_template[key_tmpl_size - 1].pValue = &allowed_mechanism;
+        key_template[key_tmpl_size - 1].ulValueLen = sizeof(allowed_mechanism);
+    } else {
+        key_tmpl_size = 6;
+    }
+
     CK_MECHANISM mechanism;
     CK_OBJECT_HANDLE secret_handle;
     P11PROV_OBJ *skey = NULL;
@@ -369,6 +388,11 @@ static int p11prov_ecdh_derive(void *ctx, unsigned char *secret,
     }
     FA_GET_LEN(attrs, 0, *psecretlen);
     err = RET_OSSL_OK;
+
+    if (is_smw_token(ecdhctx->provctx)) {
+        smw_set_handle(secret, secret_handle);
+        *psecretlen = outlen;
+    }
 
 done:
     p11prov_obj_free(skey);
