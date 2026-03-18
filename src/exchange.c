@@ -390,6 +390,9 @@ static int p11prov_ecdh_derive(void *ctx, unsigned char *secret,
     err = RET_OSSL_OK;
 
     if (is_smw_token(ecdhctx->provctx)) {
+        p11prov_ctx_key_node_add(ecdhctx->provctx, secret_handle,
+                                 p11prov_obj_get_handle(ecdhctx->key),
+                                 "ecdh secret", 0, false);
         smw_set_handle(secret, secret_handle);
         *psecretlen = outlen;
     }

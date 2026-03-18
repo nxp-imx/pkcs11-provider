@@ -260,6 +260,7 @@ typedef struct p11prov_slots_ctx P11PROV_SLOTS_CTX;
 typedef struct p11prov_session P11PROV_SESSION;
 typedef struct p11prov_session_pool P11PROV_SESSION_POOL;
 typedef struct p11prov_obj_pool P11PROV_OBJ_POOL;
+typedef struct p11prov_key_node P11PROV_KEY_NODE;
 
 #ifdef __SANITIZE_ADDRESS__
 #define P11PROV_ADDRESS_SANITIZER 1
@@ -356,6 +357,25 @@ int p11prov_pop_error_to_mark(P11PROV_CTX *ctx);
 /* TLS */
 int tls_group_capabilities(OSSL_CALLBACK *cb, void *arg);
 int tls_sigalg_capabilities(OSSL_CALLBACK *cb, void *arg);
+
+P11PROV_KEY_NODE *p11prov_ctx_key_node_get_root(P11PROV_CTX *ctx);
+P11PROV_KEY_NODE *p11prov_key_node_new(void);
+void p11prov_ctx_key_node_free(P11PROV_CTX *ctx, CK_SESSION_HANDLE session,
+                               P11PROV_KEY_NODE *node);
+P11PROV_KEY_NODE *p11prov_key_node_get_parent(P11PROV_KEY_NODE *node);
+bool p11prov_key_node_get_cleanup(P11PROV_KEY_NODE *node);
+
+P11PROV_KEY_NODE *p11prov_key_node_find(P11PROV_KEY_NODE *node,
+                                        CK_OBJECT_HANDLE handle);
+P11PROV_KEY_NODE *p11prov_ctx_key_node_add(P11PROV_CTX *ctx,
+                                           CK_OBJECT_HANDLE handle,
+                                           CK_OBJECT_HANDLE parent,
+                                           const char *name, size_t namelen,
+                                           bool cleanup);
+P11PROV_KEY_NODE *p11prov_ctx_key_node_add_to(P11PROV_KEY_NODE *node,
+                                              CK_OBJECT_HANDLE handle,
+                                              char *name, bool cleanup);
+P11PROV_KEY_NODE *p11prov_ctx_key_node_last_toplevel(P11PROV_CTX *ctx);
 
 #define ADD_OVERFLOW __builtin_add_overflow
 #define SUB_OVERFLOW __builtin_sub_overflow

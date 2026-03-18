@@ -312,6 +312,13 @@ int p11prov_kmgmt_gen(struct key_generator *ctx, CK_ATTRIBUTE *pubkey_template,
      * This operation takes a reference so we can safely free pub_key */
     p11prov_obj_set_associated(priv_key, pub_key);
 
+    if (is_smw_token(ctx->provctx)) {
+        p11prov_ctx_key_node_add(ctx->provctx, privkey, CK_INVALID_HANDLE,
+                                 "ecdh key", 0, false);
+        p11prov_ctx_key_node_add(ctx->provctx, pubkey, privkey,
+                                 "ecdh key public", 0, false);
+    }
+
 done:
     if (ret != CKR_OK) {
         p11prov_obj_free(priv_key);

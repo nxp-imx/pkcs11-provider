@@ -69,6 +69,8 @@ struct p11prov_ctx {
     pthread_rwlock_t quirk_lock;
     struct quirk *quirks;
     int nquirks;
+
+    P11PROV_KEY_NODE *key_node_root;
 };
 
 static struct p11prov_context_pool {
@@ -2152,10 +2154,167 @@ int OSSL_provider_init(const OSSL_CORE_HANDLE *handle, const OSSL_DISPATCH *in,
     P11PROV_debug("Load behavior: %s",
                   ctx->status == P11PROV_UNINITIALIZED ? "default" : "early");
 
+    ctx->key_node_root = p11prov_key_node_new();
+    if (!ctx->key_node_root) {
+        OPENSSL_free(ctx);
+        return RET_OSSL_ERR;
+    }
+
     /* done */
     ret = RET_OSSL_OK;
     context_add_pool(ctx);
     *out = p11prov_dispatch_table;
     *provctx = ctx;
     return ret;
+}
+
+#define KNOWN_HANDLES_MAX_SIZE 32
+struct p11prov_key_node {
+    CK_OBJECT_HANDLE handle;
+    char *name;
+    bool cleanup;
+
+    struct p11prov_key_node *parent;
+    struct p11prov_key_node **children;
+    int n_children;
+    int s_children;
+};
+
+P11PROV_KEY_NODE *p11prov_key_node_new()
+{
+    P11PROV_KEY_NODE *node = OPENSSL_zalloc(sizeof(*node));
+
+    if (!node) return NULL;
+
+    node->handle = CK_INVALID_HANDLE;
+    return node;
+}
+
+P11PROV_KEY_NODE *p11prov_ctx_key_node_get_root(P11PROV_CTX *ctx)
+{
+    return ctx->key_node_root;
+}
+
+P11PROV_KEY_NODE *p11prov_key_node_get_parent(P11PROV_KEY_NODE *node)
+{
+    if (node && node->parent) return node->parent;
+
+    return NULL;
+}
+
+bool p11prov_key_node_get_cleanup(P11PROV_KEY_NODE *node)
+{
+    if (!node) return false;
+
+    return node->cleanup;
+}
+
+P11PROV_KEY_NODE *p11prov_key_node_find(P11PROV_KEY_NODE *node,
+                                        CK_OBJECT_HANDLE handle)
+{
+    if (!node) return NULL;
+
+    if (node->handle == handle) return node;
+
+    if (!node->children) return NULL;
+
+    P11PROV_KEY_NODE *found = NULL;
+    for (int i = 0; i < node->n_children; i++) {
+        if ((found = p11prov_key_node_find(node->children[i], handle))
+            != NULL) {
+            break;
+        }
+    }
+
+    return found;
+}
+
+P11PROV_KEY_NODE *p11prov_ctx_key_node_add_to(P11PROV_KEY_NODE *parent,
+                                              CK_OBJECT_HANDLE handle,
+                                              char *name, bool cleanup)
+{
+    P11PROV_KEY_NODE *node = OPENSSL_zalloc(sizeof(*node));
+
+    if (!node) return NULL;
+
+    node->handle = handle;
+    node->name = name;
+    node->parent = parent;
+    node->cleanup = cleanup;
+
+    if (parent->n_children == parent->s_children) {
+        parent->s_children += 5;
+        parent->children =
+            realloc(parent->children,
+                    parent->s_children * sizeof(struct p11prov_key_node *));
+    }
+
+    if (!parent->children) {
+        OPENSSL_free(node);
+        return NULL;
+    }
+
+    parent->children[parent->n_children++] = node;
+
+    return node;
+}
+
+P11PROV_KEY_NODE *p11prov_ctx_key_node_add(P11PROV_CTX *ctx,
+                                           CK_OBJECT_HANDLE handle,
+                                           CK_OBJECT_HANDLE parent,
+                                           const char *name, size_t namelen,
+                                           bool cleanup)
+{
+    P11PROV_KEY_NODE *p = NULL;
+    P11PROV_KEY_NODE *existing = NULL;
+    char *newname;
+
+    p = p11prov_key_node_find(ctx->key_node_root, parent);
+    if (!p) return NULL;
+
+    if ((existing = p11prov_key_node_find(p, handle)) != NULL) return existing;
+
+    newname = strndup(name, namelen ? namelen : strlen(name));
+    if (!newname) return NULL;
+
+    return p11prov_ctx_key_node_add_to(p, handle, newname, cleanup);
+}
+
+static void p11prov_ctx_key_node_free_one(P11PROV_CTX *ctx,
+                                          CK_SESSION_HANDLE session,
+                                          P11PROV_KEY_NODE *node)
+{
+    if (node->handle == CK_INVALID_HANDLE) return;
+
+    P11PROV_debug("destroying: %lx %s\n", node->handle, node->name);
+    p11prov_DestroyObject(ctx, session, node->handle);
+
+    node->n_children = 0;
+    free(node->name);
+    free(node->children);
+    node->handle = CK_INVALID_HANDLE;
+    node->parent = NULL;
+}
+
+void p11prov_ctx_key_node_free(P11PROV_CTX *ctx, CK_SESSION_HANDLE session,
+                               P11PROV_KEY_NODE *node)
+{
+    if (!node) return;
+
+    if (node->children)
+        for (int i = 0; i < node->n_children; i++) {
+            p11prov_ctx_key_node_free(ctx, session, node->children[i]);
+        }
+
+    p11prov_ctx_key_node_free_one(ctx, session, node);
+}
+
+P11PROV_KEY_NODE *p11prov_ctx_key_node_last_toplevel(P11PROV_CTX *ctx)
+{
+    if (!ctx->key_node_root || !ctx->key_node_root->children
+        || ctx->key_node_root->n_children <= 1) {
+        return NULL;
+    }
+
+    return ctx->key_node_root->children[ctx->key_node_root->n_children - 1];
 }

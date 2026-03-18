@@ -280,12 +280,21 @@ static int p11prov_hmac_init(void *ctx, const unsigned char *key, size_t keylen,
         if (is_smw_token(macctx->provctx) && is_smw_handle(key)) {
             slotid = 0;
 
-            p11prov_get_session(macctx->provctx, &slotid, NULL, NULL,
-                                CK_UNAVAILABLE_INFORMATION, NULL, NULL, true,
-                                false, &macctx->session);
+            rv = p11prov_get_session(macctx->provctx, &slotid, NULL, NULL,
+                                     CK_UNAVAILABLE_INFORMATION, NULL, NULL,
+                                     true, false, &macctx->session);
+            if (rv != CKR_OK) {
+                P11PROV_raise(macctx->provctx, rv, "Failed to get session");
+                return RET_OSSL_ERR;
+            }
 
-            p11prov_obj_from_handle(macctx->provctx, macctx->session,
-                                    smw_get_handle(key), &macctx->key);
+            rv = p11prov_obj_from_handle(macctx->provctx, macctx->session,
+                                         smw_get_handle(key), &macctx->key);
+            if (rv != CKR_OK) {
+                P11PROV_raise(macctx->provctx, rv,
+                              "Failed to get object from handle");
+                return RET_OSSL_ERR;
+            }
 
             p11prov_return_session(macctx->session);
             macctx->session = NULL;

@@ -270,6 +270,37 @@ static void p11prov_cipher_freectx(void *ctx)
         return;
     }
 
+    if (is_smw_token(cctx->provctx) && cctx->tlsver && cctx->key) {
+        CK_OBJECT_HANDLE keyhandle = 0;
+        CK_RV rv = CKR_OK;
+
+        if (!cctx->session) {
+            rv = p11prov_try_session_ref(cctx->key, cctx->mech.mechanism, true,
+                                         true, &cctx->session);
+            if (rv != CKR_OK) {
+                P11PROV_raise(cctx->provctx, rv, "Failed to get session");
+                return;
+            }
+        }
+
+        keyhandle = p11prov_obj_get_handle(cctx->key);
+        if (keyhandle == CK_INVALID_HANDLE) return;
+
+        P11PROV_KEY_NODE *node = p11prov_key_node_find(
+            p11prov_ctx_key_node_get_root(cctx->provctx), keyhandle);
+        if (p11prov_key_node_get_cleanup(node)) {
+            while (node) {
+                P11PROV_KEY_NODE *parent = p11prov_key_node_get_parent(node);
+                if (parent == p11prov_ctx_key_node_get_root(cctx->provctx))
+                    break;
+                node = parent;
+            }
+
+            p11prov_ctx_key_node_free(
+                cctx->provctx, p11prov_session_handle(cctx->session), node);
+        }
+    }
+
     if (cctx->session) {
         if (cctx->session_state == SESS_INITIALIZED) {
             /* Finalize any operation to avoid leaving a hanging
@@ -625,12 +656,21 @@ static int p11prov_cipher_legacy_init(void *ctx, CK_FLAGS op,
         if (is_smw_token(cctx->provctx) && is_smw_handle(key)) {
             CK_SLOT_ID slotid = 0;
 
-            p11prov_get_session(cctx->provctx, &slotid, NULL, NULL,
-                                CK_UNAVAILABLE_INFORMATION, NULL, NULL, true,
-                                false, &cctx->session);
+            rv = p11prov_get_session(cctx->provctx, &slotid, NULL, NULL,
+                                     CK_UNAVAILABLE_INFORMATION, NULL, NULL,
+                                     true, false, &cctx->session);
+            if (rv != CKR_OK) {
+                P11PROV_raise(cctx->provctx, rv, "Failed to get session");
+                return RET_OSSL_ERR;
+            }
 
-            p11prov_obj_from_handle(cctx->provctx, cctx->session,
-                                    smw_get_handle(key), &skey);
+            rv = p11prov_obj_from_handle(cctx->provctx, cctx->session,
+                                         smw_get_handle(key), &skey);
+            if (rv != CKR_OK) {
+                P11PROV_raise(cctx->provctx, rv,
+                              "Failed to get object from handle");
+                return RET_OSSL_ERR;
+            }
 
             p11prov_return_session(cctx->session);
             cctx->session = NULL;
@@ -1018,7 +1058,9 @@ static int p11prov_cipher_update(void *ctx, unsigned char *out, size_t *outl,
             && cctx->operation == CKF_MESSAGE_DECRYPT) {
             gcm = (CK_GCM_MESSAGE_PARAMS_PTR)cctx->mech.pParameter;
 
-            gcm->ivGenerator = CKG_NO_GENERATE;
+            if (gcm) {
+                gcm->ivGenerator = CKG_NO_GENERATE;
+            }
         }
     }
 

@@ -205,6 +205,8 @@ static int inner_extract_key_value(P11PROV_KDF_CTX *kdfctx,
                     cleanup = true;
             }
 
+            p11prov_ctx_key_node_add(kdfctx->provctx, dkey_handle,
+                                     parent_handle, name, namelen, cleanup);
             smw_set_handle(key, dkey_handle);
         } else {
             P11PROV_raise(kdfctx->provctx, ret,
@@ -704,6 +706,15 @@ static CK_RV p11prov_tls13_derive_secret(P11PROV_KDF_CTX *hkdfctx,
             return ret;
         }
         keyobj = zerokey;
+
+        if (is_smw_token(hkdfctx->provctx)) {
+            P11PROV_KEY_NODE *last =
+                p11prov_ctx_key_node_last_toplevel(hkdfctx->provctx);
+            if (last)
+                p11prov_ctx_key_node_add_to(last,
+                                            p11prov_obj_get_handle(keyobj),
+                                            strdup("zero key"), false);
+        }
     }
 
     ret = inner_derive_key(hkdfctx, keyobj, &hkdfctx->session, &mechanism,
