@@ -244,6 +244,10 @@
 #define P11PROV_NAMES_GENERIC_SECRET P11PROV_NAME_GENERIC_SECRET
 #define P11PROV_DESCS_GENERIC_SECRET "PKCS11 Generic Secret Implementation"
 
+/* HMAC */
+#define P11PROV_NAMES_HMAC "HMAC"
+#define P11PROV_DESCS_HMAC "PKCS11 HMAC Implementation"
+
 #endif
 
 typedef struct p11prov_ctx P11PROV_CTX;
@@ -347,6 +351,7 @@ int p11prov_pop_error_to_mark(P11PROV_CTX *ctx);
 #include "cipher.h"
 #include "kmgmt/skey.h"
 #endif
+#include "mac.h"
 
 /* TLS */
 int tls_group_capabilities(OSSL_CALLBACK *cb, void *arg);

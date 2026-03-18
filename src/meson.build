@@ -15,6 +15,7 @@ pkcs11_provider_sources = [
   'kmgmt/mlkem.c',
   'kmgmt/rsa.c',
   'kmgmt/tls1prf.c',
+  'mac.c',
   'pk11_uri.c',
   'interface.c',
   'obj/create.c',
