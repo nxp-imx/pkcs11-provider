@@ -1,9 +1,14 @@
 /* Copyright (C) 2022-2025 Simo Sorce <simo@redhat.com>
+   Copyright 2025-2026 NXP
    SPDX-License-Identifier: Apache-2.0 */
 
 #include "provider.h"
 #include "kmgmt/internal.h"
 #include "openssl/rand.h"
+#include "openssl/prov_ssl.h"
+
+#define TLS12_ALGORITHM_ID "tls1.2"
+#define TLS13_ALGORITHM_ID "tls1.3"
 
 struct key_generator *p11prov_kmgmt_gen_init(void *provctx, CK_KEY_TYPE type,
                                              CK_MECHANISM_TYPE mech)
@@ -33,6 +38,7 @@ int p11prov_kmgmt_gen_set_params(struct key_generator *ctx,
                                  const OSSL_PARAM params[])
 {
     const OSSL_PARAM *p;
+    char *algorithm_id = NULL;
     int ret;
 
     if (!ctx) {
@@ -69,6 +75,24 @@ int p11prov_kmgmt_gen_set_params(struct key_generator *ctx,
         if (ret != RET_OSSL_OK) {
             return ret;
         }
+    }
+
+    p = OSSL_PARAM_locate_const(params, OSSL_PKEY_PARAM_ALGORITHM_ID);
+    if (p) {
+        if (p->data_type != OSSL_PARAM_UTF8_STRING) return RET_OSSL_ERR;
+
+        ret = OSSL_PARAM_get_utf8_string(p, &algorithm_id, 0);
+        if (ret != RET_OSSL_OK) return ret;
+
+        P11PROV_debug("algorithm_id = %s", algorithm_id);
+        if (!OPENSSL_strcasecmp(algorithm_id, TLS13_ALGORITHM_ID))
+            ctx->tls_version = TLS1_3_VERSION;
+        else if (!OPENSSL_strcasecmp(algorithm_id, TLS12_ALGORITHM_ID))
+            ctx->tls_version = TLS1_2_VERSION;
+        else
+            P11PROV_debug("Not a TLS key");
+
+        OPENSSL_free(algorithm_id);
     }
 
     return RET_OSSL_OK;

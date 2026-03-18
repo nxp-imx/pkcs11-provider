@@ -1,8 +1,10 @@
 /* Copyright (C) 2022-2025 Simo Sorce <simo@redhat.com>
+   Copyright 2025-2026 NXP
    SPDX-License-Identifier: Apache-2.0 */
 
 #include "provider.h"
 #include "kmgmt/internal.h"
+#include "openssl/prov_ssl.h"
 
 #define X962_PRIME_OID 0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x03, 0x01
 #define X962_PRIME_OID_LEN 7
@@ -138,6 +140,20 @@ static void *p11prov_ec_gen_init(void *provctx, int selection,
     return ctx;
 }
 
+static int p11prov_ec_gen_set_template(void *genctx, void *templ)
+{
+    struct key_generator *ctx = (struct key_generator *)genctx;
+    P11PROV_OBJ *key = (P11PROV_OBJ *)templ;
+    CK_ATTRIBUTE *attr = p11prov_obj_get_attr(key, CKA_EC_PARAMS);
+
+    if (attr && attr->pValue && attr->ulValueLen > 0) {
+        ctx->data.ec.ec_params = attr->pValue;
+        ctx->data.ec.ec_params_size = attr->ulValueLen;
+    }
+
+    return RET_OSSL_OK;
+}
+
 static const OSSL_PARAM *p11prov_ec_gen_settable_params(void *genctx,
                                                         void *provctx)
 {
@@ -247,6 +263,8 @@ static void *p11prov_ec_gen(void *genctx, OSSL_CALLBACK *cb_fn, void *cb_arg)
     void *key;
     CK_RV ret;
 
+    CK_MECHANISM_TYPE allowed_mechanism = CK_UNAVAILABLE_INFORMATION;
+
     if (ctx->data.ec.paramgen) {
         /* OpenSSL asked for a paramgen, basically it wants an
          * empty key of a specific group that it will be filling
@@ -270,7 +288,7 @@ static void *p11prov_ec_gen(void *genctx, OSSL_CALLBACK *cb_fn, void *cb_arg)
         { CKA_EC_PARAMS, (CK_BYTE *)ctx->data.ec.ec_params,
           ctx->data.ec.ec_params_size },
     };
-#define EC_PRIVKEY_TMPL_SIZE 6
+#define EC_PRIVKEY_TMPL_SIZE 7
     CK_ATTRIBUTE privkey_template[EC_PRIVKEY_TMPL_SIZE + COMMON_TMPL_SIZE] = {
         { CKA_TOKEN, DISCARD_CONST(&val_true), sizeof(CK_BBOOL) },
         { CKA_DERIVE, DISCARD_CONST(&val_true), sizeof(CK_BBOOL) },
@@ -285,6 +303,29 @@ static void *p11prov_ec_gen(void *genctx, OSSL_CALLBACK *cb_fn, void *cb_arg)
     };
     int pubtsize = EC_PUBKEY_TMPL_SIZE;
     int privtsize = EC_PRIVKEY_TMPL_SIZE;
+
+    if (is_smw_token(ctx->provctx) && ctx->tls_version) {
+        P11PROV_debug("Adding allowed mechanism for SMW PKCS#11");
+
+        if (ctx->tls_version == TLS1_3_VERSION) {
+            allowed_mechanism = CKM_HKDF_DERIVE;
+        } else if (ctx->tls_version == TLS1_2_VERSION) {
+            allowed_mechanism = CKM_TLS12_MASTER_KEY_DERIVE_DH;
+        }
+
+        privkey_template[privtsize - 1].type = CKA_ALLOWED_MECHANISMS;
+        privkey_template[privtsize - 1].pValue = &allowed_mechanism;
+        privkey_template[privtsize - 1].ulValueLen = sizeof(allowed_mechanism);
+
+        /*
+         * Have ELE requirement to either set DERIVE or SIGN for private key
+         * and either DERIVE or VERIFY for public key
+         */
+        privkey_template[4].pValue = DISCARD_CONST(&val_false);
+        pubkey_template[2].pValue = DISCARD_CONST(&val_false);
+    } else {
+        privtsize = privtsize - 1;
+    }
 
     if (ctx->type == CKK_EC_EDWARDS) {
         /* CKA_DERIVE */
@@ -598,6 +639,7 @@ static const OSSL_PARAM *p11prov_ec_settable_params(void *provctx)
 const OSSL_DISPATCH p11prov_ec_keymgmt_functions[] = {
     DISPATCH_KEYMGMT_ELEM(ec, NEW, new),
     DISPATCH_KEYMGMT_ELEM(ec, GEN_INIT, gen_init),
+    DISPATCH_KEYMGMT_ELEM(ec, GEN_SET_TEMPLATE, gen_set_template),
     DISPATCH_KEYMGMT_ELEM(ec, GEN, gen),
     DISPATCH_KEYMGMT_ELEM(kmgmt, GEN_CLEANUP, gen_cleanup),
     DISPATCH_KEYMGMT_ELEM(ec, GEN_SET_PARAMS, gen_set_params),

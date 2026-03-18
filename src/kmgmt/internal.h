@@ -1,4 +1,5 @@
 /* Copyright (C) 2022-2025 Simo Sorce <simo@redhat.com>
+   Copyright 2026 NXP
    SPDX-License-Identifier: Apache-2.0 */
 
 struct key_generator {
@@ -34,6 +35,8 @@ struct key_generator {
 
     OSSL_CALLBACK *cb_fn;
     void *cb_arg;
+
+    int tls_version;
 };
 
 struct key_generator *p11prov_kmgmt_gen_init(void *provctx, CK_KEY_TYPE type,
