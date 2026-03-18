@@ -1,4 +1,5 @@
 /* Copyright (C) 2022 Simo Sorce <simo@redhat.com>
+   Copyright 2026 NXP
    SPDX-License-Identifier: Apache-2.0 */
 
 #ifndef _UTIL_H
@@ -165,5 +166,10 @@ void p11prov_set_attr_bool(CK_ATTRIBUTE *tmpl, CK_ATTRIBUTE_TYPE type, bool v);
 CK_RV p11prov_usage_to_template(CK_ATTRIBUTE *tmpl, size_t *size, size_t max,
                                 CK_FLAGS usage);
 CK_KEY_TYPE p11prov_get_key_type_from_string(const char *key_type);
+
+bool is_smw_token(P11PROV_CTX *provctx);
+bool is_smw_handle(const unsigned char *buf);
+void smw_set_handle(unsigned char *buf, CK_OBJECT_HANDLE handle);
+CK_OBJECT_HANDLE smw_get_handle(const unsigned char *buf);
 
 #endif /* _UTIL_H */

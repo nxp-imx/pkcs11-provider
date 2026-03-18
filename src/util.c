@@ -1,4 +1,5 @@
 /* Copyright (C) 2022 Simo Sorce <simo@redhat.com>
+   Copyright 2026 NXP
    SPDX-License-Identifier: Apache-2.0 */
 
 #include "provider.h"
@@ -8,6 +9,9 @@
 #include "platform/endian.h"
 #include <openssl/bn.h>
 #include <openssl/x509.h>
+
+#define SMW_PREFIX "SMW#"
+#define SMW_PREFIX_LENGTH strlen(SMW_PREFIX)
 
 CK_RV p11prov_fetch_attributes(P11PROV_CTX *ctx, P11PROV_SESSION *session,
                                CK_OBJECT_HANDLE object,
@@ -1350,4 +1354,35 @@ CK_KEY_TYPE p11prov_get_key_type_from_string(const char *key_type)
 
     /* Unknown key type */
     return CK_UNAVAILABLE_INFORMATION;
+}
+
+bool is_smw_token(P11PROV_CTX *provctx)
+{
+    static const char *smw_library_description = "Interface with SMW Library";
+
+    CK_INFO info = p11prov_ctx_get_ck_info(provctx);
+
+    if (!OPENSSL_strcasecmp((const char *)info.libraryDescription,
+                            smw_library_description))
+        return true;
+
+    return false;
+}
+
+bool is_smw_handle(const unsigned char *buf)
+{
+    return !memcmp(buf, SMW_PREFIX, SMW_PREFIX_LENGTH);
+}
+
+void smw_set_handle(unsigned char *buf, CK_OBJECT_HANDLE handle)
+{
+    memcpy(buf, SMW_PREFIX, SMW_PREFIX_LENGTH);
+    memcpy(buf + SMW_PREFIX_LENGTH, &handle, sizeof(handle));
+}
+
+CK_OBJECT_HANDLE smw_get_handle(const unsigned char *buf)
+{
+    if (!is_smw_handle(buf)) return CK_INVALID_HANDLE;
+
+    return *(CK_OBJECT_HANDLE *)(buf + SMW_PREFIX_LENGTH);
 }
