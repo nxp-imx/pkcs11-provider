@@ -1,5 +1,5 @@
 /* Copyright (C) 2024 Simo Sorce <simo@redhat.com>
-   Copyright 2025 NXP
+   Copyright 2025-2026 NXP
    SPDX-License-Identifier: Apache-2.0 */
 
 #include "provider.h"
@@ -255,7 +255,7 @@ static void p11prov_cipher_free_mech(CK_MECHANISM_PTR mech)
         CK_SALSA20_CHACHA20_POLY1305_MSG_PARAMS_PTR chacha =
             (CK_SALSA20_CHACHA20_POLY1305_MSG_PARAMS_PTR)mech->pParameter;
 
-        OPENSSL_clear_free(chacha->pNonce, chacha->ulNonceLen);
+        OPENSSL_clear_free(chacha->pNonce, BITS_TO_BYTES(chacha->ulNonceLen));
         OPENSSL_free(chacha->pTag);
     }
 
@@ -448,7 +448,7 @@ static CK_RV p11prov_cipher_prep_chacha20_poly1305(CK_MECHANISM_PTR mech,
         }
     }
 
-    chacha->ulNonceLen = ivlen;
+    chacha->ulNonceLen = BYTES_TO_BITS(ivlen);
     if (!chacha->pTag) {
         chacha->pTag = OPENSSL_zalloc(EVP_CHACHAPOLY_TLS_TAG_LEN);
         if (!chacha->pTag) {
