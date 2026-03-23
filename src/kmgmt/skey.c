@@ -1,4 +1,5 @@
 /* Copyright (C) 2024 Simo Sorce <simo@redhat.com>
+   Copyright 2026 NXP
    SPDX-License-Identifier: Apache-2.0 */
 
 #include "provider.h"
@@ -20,6 +21,15 @@ static void p11prov_aes_free(void *key)
 {
     P11PROV_debug("aes free %p", key);
     p11prov_obj_free((P11PROV_OBJ *)key);
+}
+
+static CK_RV p11prov_import_obj_callback(void *dummy, P11PROV_OBJ *obj)
+{
+    P11PROV_OBJ **target = (P11PROV_OBJ **)dummy;
+
+    if (obj) *target = obj;
+
+    return CKR_OK;
 }
 
 static void *p11prov_aes_import(void *provctx, int selection,
@@ -65,6 +75,45 @@ static void *p11prov_aes_import(void *provctx, int selection,
         }
         return p11prov_obj_from_typed_reference(reference, reference_sz,
                                                 CKK_AES);
+    }
+
+    p = OSSL_PARAM_locate_const(params, P11PROV_PARAM_URI);
+    if (p) {
+        const char *puri = NULL;
+        int ret = OSSL_PARAM_get_utf8_string_ptr(p, &puri);
+
+        if (ret != RET_OSSL_OK) {
+            P11PROV_raise(ctx, CKR_DATA_INVALID, "Invalid uri parameter type");
+            return NULL;
+        }
+
+        P11PROV_URI *uri = p11prov_parse_uri(ctx, puri);
+        if (!uri) {
+            return NULL;
+        }
+
+        CK_SLOT_ID slotid = p11prov_uri_get_slot_id(uri);
+        P11PROV_SESSION *session = NULL;
+        CK_RV rv = CKR_OK;
+
+        rv = p11prov_get_session(ctx, &slotid, NULL, uri,
+                                 CK_UNAVAILABLE_INFORMATION, NULL, NULL, false,
+                                 false, &session);
+        if (rv != CKR_OK) {
+            P11PROV_raise(ctx, rv, "Failed to get session");
+            p11prov_uri_free(uri);
+            return NULL;
+        }
+
+        P11PROV_OBJ *obj = NULL;
+        if (session) {
+            p11prov_obj_find(ctx, session, slotid, uri,
+                             p11prov_import_obj_callback, &obj);
+            p11prov_return_session(session);
+        }
+
+        p11prov_uri_free(uri);
+        return obj;
     }
 
     /* Not a digestible secret key */
@@ -271,7 +320,8 @@ static const char *p11prov_aes_get_key_id(void *keydata)
 
 static const OSSL_PARAM aes_import_params[] = {
     OSSL_PARAM_octet_string(OSSL_SKEY_PARAM_RAW_BYTES, NULL, 0),
-    OSSL_PARAM_octet_ptr(OSSL_OBJECT_PARAM_REFERENCE, NULL, 0), OSSL_PARAM_END
+    OSSL_PARAM_octet_ptr(OSSL_OBJECT_PARAM_REFERENCE, NULL, 0),
+    OSSL_PARAM_utf8_string(P11PROV_PARAM_URI, NULL, 0), OSSL_PARAM_END
 };
 
 static const OSSL_PARAM *p11prov_aes_imp_settable_params(void *provctx)
