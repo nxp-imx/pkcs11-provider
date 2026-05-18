@@ -9,6 +9,11 @@
 #include <openssl/tls1.h>
 #include <openssl/ssl3.h>
 
+#define S_AP_TRAFFIC_LABEL "s ap traffic"
+#define S_AP_TRAFFIC_LABEL_SIZE (12)
+#define C_AP_TRAFFIC_LABEL "c ap traffic"
+#define C_AP_TRAFFIC_LABEL_SIZE (12)
+
 struct p11prov_kdf_ctx {
     P11PROV_CTX *provctx;
 
@@ -197,11 +202,20 @@ static int inner_extract_key_value(P11PROV_KDF_CTX *kdfctx,
             if (kdfctx->is_tls13_kdf) {
                 name = (const char *)kdfctx->label;
                 namelen = kdfctx->labellen;
-                if (!OPENSSL_strcasecmp(name, "key")) cleanup = true;
+                if (!OPENSSL_strncasecmp(name, S_AP_TRAFFIC_LABEL,
+                                         S_AP_TRAFFIC_LABEL_SIZE)
+                    || !OPENSSL_strncasecmp(name, C_AP_TRAFFIC_LABEL,
+                                            C_AP_TRAFFIC_LABEL_SIZE))
+                    cleanup = true;
             } else {
                 name = "key";
                 if (!OPENSSL_strncasecmp((const char *)kdfctx->data,
-                                         "key expansion", 13))
+                                         TLS_MD_MASTER_SECRET_CONST,
+                                         TLS_MD_MASTER_SECRET_CONST_SIZE)
+                    || !OPENSSL_strncasecmp(
+                        (const char *)kdfctx->data,
+                        TLS_MD_EXTENDED_MASTER_SECRET_CONST,
+                        TLS_MD_EXTENDED_MASTER_SECRET_CONST_SIZE))
                     cleanup = true;
             }
 
