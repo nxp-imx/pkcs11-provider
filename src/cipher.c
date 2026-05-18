@@ -270,7 +270,7 @@ static void p11prov_cipher_freectx(void *ctx)
         return;
     }
 
-    if (is_smw_token(cctx->provctx) && cctx->tlsver && cctx->key) {
+    if (is_smw_token(cctx->provctx) && cctx->key) {
         CK_OBJECT_HANDLE keyhandle = 0;
         CK_RV rv = CKR_OK;
 
@@ -288,11 +288,10 @@ static void p11prov_cipher_freectx(void *ctx)
 
         P11PROV_KEY_NODE *node = p11prov_key_node_find(
             p11prov_ctx_key_node_get_root(cctx->provctx), keyhandle);
-        if (p11prov_key_node_get_cleanup(node)) {
+        if (p11prov_key_node_get_cleanup(p11prov_key_node_get_parent(node))) {
             while (node) {
                 P11PROV_KEY_NODE *parent = p11prov_key_node_get_parent(node);
-                if (parent == p11prov_ctx_key_node_get_root(cctx->provctx))
-                    break;
+                if (!parent) break;
                 node = parent;
             }
 
