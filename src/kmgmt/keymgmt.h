@@ -21,6 +21,7 @@ extern const OSSL_DISPATCH p11prov_rsapss_keymgmt_functions[];
 extern const OSSL_DISPATCH p11prov_ec_keymgmt_functions[];
 extern const OSSL_DISPATCH p11prov_hkdf_keymgmt_functions[];
 extern const OSSL_DISPATCH p11prov_tls1_prf_keymgmt_functions[];
+extern const OSSL_DISPATCH p11prov_hmac_keymgmt_functions[];
 extern const OSSL_DISPATCH p11prov_ed25519_keymgmt_functions[];
 extern const OSSL_DISPATCH p11prov_ed448_keymgmt_functions[];
 extern const OSSL_DISPATCH p11prov_x25519_keymgmt_functions[];

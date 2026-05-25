@@ -1,4 +1,5 @@
 /* Copyright (C) 2022 Simo Sorce <simo@redhat.com>
+   Copyright 2026 NXP
    SPDX-License-Identifier: Apache-2.0 */
 
 #ifndef _SIGNATURE_H
@@ -65,5 +66,14 @@ CK_MECHANISM_TYPE p11prov_digest_to_rsapss_mech(CK_MECHANISM_TYPE digest);
 extern const OSSL_DISPATCH p11prov_mldsa_44_signature_functions[];
 extern const OSSL_DISPATCH p11prov_mldsa_65_signature_functions[];
 extern const OSSL_DISPATCH p11prov_mldsa_87_signature_functions[];
+
+#define DISPATCH_HMAC_SIG_FN(name) \
+    DECL_DISPATCH_FUNC(signature, p11prov_hmac, name)
+extern const OSSL_DISPATCH p11prov_hmac_signature_functions[];
+#if defined(OSSL_FUNC_SIGNATURE_SIGN_MESSAGE_INIT)
+extern const OSSL_DISPATCH p11prov_hmac_sha224_signature_functions[];
+extern const OSSL_DISPATCH p11prov_hmac_sha256_signature_functions[];
+extern const OSSL_DISPATCH p11prov_hmac_sha384_signature_functions[];
+#endif
 
 #endif /* _SIGNATURE_H */

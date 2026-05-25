@@ -1199,6 +1199,10 @@ static CK_RV operations_init(P11PROV_CTX *ctx)
             case CKM_SHA3_384_HMAC_GENERAL:
             case CKM_SHA3_512_HMAC_GENERAL:
                 ADD_ALGO(HMAC, hmac, mac, prop);
+                ADD_ALGO_EXT(HMAC, signature, prop,
+                             p11prov_hmac_sha256_signature_functions);
+                ADD_ALGO_EXT(HMAC, signature, prop,
+                             p11prov_hmac_sha384_signature_functions);
                 UNCHECK_MECHS(HMAC_MECHS);
                 break;
             case CKM_HKDF_DERIVE:
@@ -1558,6 +1562,7 @@ static CK_RV static_operations_init(P11PROV_CTX *ctx)
     ADD_ALGO(EC, ec, keymgmt, prop);
     ADD_ALGO(HKDF, hkdf, keymgmt, prop);
     ADD_ALGO(TLS1_PRF, tls1_prf, keymgmt, prop);
+    ADD_ALGO(HMAC, hmac, keymgmt, prop);
     ADD_ALGO_EXT(ED25519, keymgmt, prop, p11prov_ed25519_keymgmt_functions);
     ADD_ALGO_EXT(ED448, keymgmt, prop, p11prov_ed448_keymgmt_functions);
     ADD_ALGO_EXT(X25519, keymgmt, prop, p11prov_x25519_keymgmt_functions);

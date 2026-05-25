@@ -1,4 +1,5 @@
 /* Copyright (C) 2022-2025 Simo Sorce <simo@redhat.com>
+   Copyright 2026 NXP
    SPDX-License-Identifier: Apache-2.0 */
 
 #include "provider.h"
@@ -261,11 +262,17 @@ CK_RV p11prov_sig_op_init(void *ctx, void *provkey, CK_FLAGS operation,
     class = p11prov_obj_get_class(key);
     switch (operation) {
     case CKF_SIGN:
+        if (is_smw_token(sigctx->provctx) && class == CKO_SECRET_KEY) {
+            goto class_ok;
+        }
         if (class != CKO_PRIVATE_KEY) {
             return CKR_KEY_TYPE_INCONSISTENT;
         }
         break;
     case CKF_VERIFY:
+        if (is_smw_token(sigctx->provctx) && class == CKO_SECRET_KEY) {
+            goto class_ok;
+        }
         if (class != CKO_PUBLIC_KEY) {
             key = p11prov_obj_pub_from_priv(key);
             if (!key) {
@@ -276,6 +283,8 @@ CK_RV p11prov_sig_op_init(void *ctx, void *provkey, CK_FLAGS operation,
     default:
         return CKR_GENERAL_ERROR;
     }
+
+class_ok:
     sigctx->key = p11prov_obj_ref(key);
     if (sigctx->key == NULL) {
         return CKR_KEY_NEEDED;
@@ -646,4 +655,11 @@ done:
     p11prov_return_session(sigctx->session);
     sigctx->session = NULL;
     return result;
+}
+
+void p11prov_sig_set_mechanism_type(void *ctx, CK_MECHANISM_TYPE type)
+{
+    P11PROV_SIG_CTX *sigctx = (P11PROV_SIG_CTX *)ctx;
+
+    sigctx->mechtype = type;
 }

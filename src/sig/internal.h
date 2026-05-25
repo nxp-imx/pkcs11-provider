@@ -1,4 +1,5 @@
 /* Copyright (C) 2022-2025 Simo Sorce <simo@redhat.com>
+   Copyright 2026 NXP
    SPDX-License-Identifier: Apache-2.0 */
 
 #ifndef _SIG_INTERNAL_H
@@ -64,6 +65,7 @@ P11PROV_SIG_CTX *p11prov_sig_newctx(P11PROV_CTX *ctx, CK_MECHANISM_TYPE type,
                                     const char *properties);
 void *p11prov_sig_dupctx(void *ctx);
 void p11prov_sig_freectx(void *ctx);
+void p11prov_sig_set_mechanism_type(void *ctx, CK_MECHANISM_TYPE type);
 
 CK_RV p11prov_sig_op_init(void *ctx, void *provkey, CK_FLAGS operation,
                           const char *digest);
